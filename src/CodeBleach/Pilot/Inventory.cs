@@ -65,7 +65,8 @@ public static class Inventory
         return path;
     }
 
-    public static List<Item> Read(string root, CancellationToken ct = default, bool rejectEmptyDirectories = false)
+    public static List<Item> Read(string root, CancellationToken ct = default, bool rejectEmptyDirectories = false,
+        Func<string,bool,bool>? include = null)
     {
         root = Root(root);
         var result = new List<Item>();
@@ -78,10 +79,12 @@ public static class Inventory
             foreach (var entry in new DirectoryInfo(dir).EnumerateFileSystemInfos().OrderBy(e => e.Name, StringComparer.Ordinal))
             {
                 ct.ThrowIfCancellationRequested();
+                string relative = Path.GetRelativePath(root, entry.FullName).Replace('\\','/');
+                if (include != null && !include(relative,entry is DirectoryInfo)) continue;
                 CheckName(entry.Name);
                 if (!names.Add(entry.Name.Normalize()) || entry.Attributes.HasFlag(FileAttributes.ReparsePoint))
                     throw new InvalidDataException();
-                string path = Path.GetRelativePath(root, entry.FullName).Replace('\\','/');
+                string path = relative;
                 if (Omit.Contains(entry.Name) || Omit.Contains(entry.Extension) ||
                     entry.Name.StartsWith(".env", StringComparison.OrdinalIgnoreCase))
                     result.Add(new(path, "excluded"));
