@@ -46,6 +46,11 @@ public static class Import
                 stamps.Remove(file.Path);
                 continue;
             }
+            // A reviewed solution may have been built in place. Inventory has already
+            // rejected links. Never open, decode or transfer the contents of these folders.
+            if (book.Solution!=null && file.Decision=="excluded" &&
+                Path.GetFileName(file.Path).ToLowerInvariant() is "bin" or "obj" or ".vs" or ".git" &&
+                Directory.Exists(Path.Combine(output,file.Path))) continue;
             if (file.Decision != "text") throw new InvalidDataException();
             string path = map.Decode(file.Path);
             Inventory.CheckImportPath(path);
