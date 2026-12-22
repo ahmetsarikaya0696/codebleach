@@ -81,16 +81,13 @@ public sealed class LocalPackages
                 LocalPackage.ValidateId(id);
                 var version=NuGetVersion.Parse(key[1]);
                 if (!restored.TryGetValue(id,out var entries)) restored[id]=entries=[];
-                foreach (var folder in folders)
-                {
-                    var origin=ReadOrigin(folder,id,version);
-                    if (origin==null) continue;
-                    if (entries.Any(o=>o.Public!=origin.Public)) throw new InvalidDataException();
-                    entries.Add(origin);
-                    if (origin.Public) PublicIds.Add(id);
-                    break;
-                }
-                if (!entries.Any(o=>o.Version==version)) throw new InvalidDataException();
+                // Each project's own cache must establish the source. A previous project
+                // referencing the same identity is not proof of origin for this restore.
+                var origin=folders.Select(folder=>ReadOrigin(folder,id,version))
+                    .FirstOrDefault(item=>item!=null) ?? throw new InvalidDataException();
+                if (entries.Any(o=>o.Public!=origin.Public)) throw new InvalidDataException();
+                if (!entries.Contains(origin)) entries.Add(origin);
+                if (origin.Public) PublicIds.Add(id);
             }
         }
 
