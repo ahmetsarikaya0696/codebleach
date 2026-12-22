@@ -1,5 +1,7 @@
 # CodeBleach
 
+> **Local .NET 10 pilot** · [Windows setup, commands and validation status (TR)](documents/PILOT-TR.md). Pending Windows and internal pilot approval.
+
 **Industrial-grade multi-language code obfuscator for sharing code with AI assistants**
 
 <!-- AUTO-INDEX-SECTION -->

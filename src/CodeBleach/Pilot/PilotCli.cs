@@ -13,6 +13,11 @@ public static class PilotCli
         Console.CancelKeyPress += Cancel;
         try
         {
+            if (args is [_, "--help"])
+            {
+                Console.WriteLine("scan SOURCE RULES | export SOURCE RULES STATE OUTPUT --reviewed | audit SOURCE RULES STATE OUTPUT | roundtrip SOURCE RULES STATE OUTPUT | import SOURCE RULES STATE OUTPUT (--dry-run | --approve DIGEST REVIEW [--allow-delete])");
+                return 0;
+            }
             if (args.Length < 3) return 2;
             string source = Inventory.Root(args[1]);
             string rulesPath = Path.GetFullPath(args[2]);
