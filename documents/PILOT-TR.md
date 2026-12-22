@@ -1,0 +1,57 @@
+# CodeBleach yerel pilotu
+
+**Sürüm kararı beklemede.** Yalnızca sentetik veya kurum içinde kullanımına izin verilmiş veriyle, yerel diskte çalış. Kaynakla aynı makinede, yalnızca kullanıcıya açık bir durum dizini kullan. Eşleme kayıtlarını, raporları ve gerçek kuralları Git'e ekleme.
+
+## Windows üzerinde sentetik prova
+
+.NET 10 SDK, Git ve güvenilir bir Gitleaks kurulumu gerekir. Depo kökünde PowerShell ile çalıştır. Paketleri ve araçları erişimi kısıtlı bir geçici klasörde tut.
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$lab = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $lab | Out-Null
+$env:CODEBLEACH_GITLEAKS = (Get-Command gitleaks.exe -ErrorAction Stop).Source
+dotnet pack src/CodeBleach -c Release -o "$lab/packages" -p:PackageVersion=2.5.0-pilot.2
+if ($LASTEXITCODE) { throw 'pack' }
+'<configuration><packageSources><clear /></packageSources></configuration>' | Set-Content "$lab/offline.config" -Encoding utf8
+dotnet tool install CodeBleach --tool-path "$lab/tool" --add-source "$lab/packages" --configfile "$lab/offline.config" --version 2.5.0-pilot.2
+if ($LASTEXITCODE) { throw 'install' }
+$env:CODEBLEACH_TOOL = (Get-Item "$lab/tool/codebleach.exe").FullName
+dotnet test tests/CodeBleach.IntegrationTests --filter FullyQualifiedName~InstalledToolCompletesLocalWindowsPilot
+if ($LASTEXITCODE) { throw 'pilot' }
+```
+
+Tek testin geçtiğini doğrula. Atlanan test kabul sayılmaz. [Test](../tests/CodeBleach.IntegrationTests/PilotWindowsTests.cs) yeni bir Git deposunda iki çıktı üretir, DPAPI kaydını tekrar okur, bir metodu değiştirir, iki dosya ekler ve yalnızca inceleme dalında uygulandığını sınar. Gerçek uygulamayı çalıştırmaz.
+
+## Komutlar
+
+SOURCE temiz, güvenilir Git köküdür. RULES dışarıda tutulan UTF-8 JSON dosyasıdır. STATE kullanıcıya özel bir klasördür. OUTPUT ve REVIEW henüz mevcut olmayan bağımsız klasörlerdir. STATE ve OUTPUT aynı diskte olmalıdır. Dizinler iç içe olamaz. Dışarıdan alınan klasörü güvenilir programlar için çalışma dizini veya PATH girdisi yapma.
+
+```json
+{"Names":["OrnekKent","ÖrnekKent","OK"],"Targets":{"ornekkent.test":"node.invalid"}}
+```
+
+```text
+codebleach scan SOURCE RULES
+codebleach export SOURCE RULES STATE OUTPUT --reviewed
+codebleach audit SOURCE RULES STATE OUTPUT
+codebleach roundtrip SOURCE RULES STATE OUTPUT
+codebleach import SOURCE RULES STATE OUTPUT --dry-run
+codebleach import SOURCE RULES STATE OUTPUT --approve DIGEST REVIEW
+```
+
+1. F numaraları sıralı envanteri gösterir. L0 dosya yoludur. Özel adları ve adresleri kurallara ekle. Kişisel verileri ve sırları kaynakta güvenli ayarlara taşı. Serbest metni, dinamik adresleri, kimlik sağlayıcılarını, paket kaynaklarını ve görselleri elle incele. Gerekli hizmetleri test sağlayıcılarıyla değiştir. Özel kurallara sır ekleme.
+2. Yalnızca gözden geçirdiğin kaynak için --reviewed kullan. Yerel adayın dosyalarını incele. Audit ve roundtrip işlemlerini dış düzenlemeden önce çalıştır. Başarılı denetim kurum izni sağlamaz.
+3. İncelenmiş adayın ayrı bir kopyasını ağ erişimi kapalı, kimlik bilgisi bulunmayan bir sanal makinede önceden hazırlanmış paketlerle derle. MVC ve Blazor akışlarını karşılaştır. Test artıklarını OUTPUT içine koyma.
+4. Dış değişikliklerden sonra --dry-run komutunun son satırındaki özeti DIGEST yerine yaz. Silme veya taşıma için ayrıca --allow-delete gerekir. Aynı içerikteki taşımalar saptanır. Düzenlenerek taşınan dosya ekleme ve silme olarak görünür. Sentetik adres içeren dosyadaki değişiklik engellenir.
+5. REVIEW içinde git status --short ve git diff ile değişiklikleri incele. İzlenmeyen yeni dosyaları ayrıca aç. Özellikle CI, proje, MSBuild, paket ve betik değişikliklerini incelemeden derleme yapma. Araç otomatik commit, merge veya push yapmaz.
+
+## Hata ve kurtarma
+
+0 işlem başarılı, 1 engelleyici bulgu veya işlem hatası, 2 geçersiz kullanım, 130 yakalanan iptal anlamına gelir. Ctrl+C sonrasında çalışan alt sürecin kapanmasını bekle. Yarım kalan dizinleri paylaşma. Kaynak HEAD ve git status durumunu kontrol et. Kayıp veya bozuk kayıtla üzerine yazma yapma. Aynı kullanıcıya ait korumalı yedeği geri getir veya yeni bir OUTPUT ile baştan başla. Çakışmada iki tarafı koruyarak elle incele. İnceleme ağacını kaldırmadan önce git worktree list ve git status ile kaydedilmemiş değişiklikleri denetle.
+
+## Kanıt ve açık sınırlar
+
+- Fork'ta 4a631c3 tabanında Linux x64 SDK 10.0.100, Gitleaks 8.24.3 ve Chromium 140 kullanıldı. Sentetik 14 dosya geri dönüşte bayt düzeyinde eşleşti. Özgün, maskeli ve geri çevrilmiş kopyalar ayrı dizinlerde yerel önbellekten derlendi. Üç test ve altı DOM kontrolü geçti. WASM görevleri süreç içinde çalıştı. Tarayıcı yalnızca loopback kullandı. İşletim sistemi seviyesinde ağ yalıtımı sınanmadı.
+- T08 yerel Debug paketi 2.5.0-pilot.2 kuruldu. Linux üzerinde DPAPI gerektiren dışa aktarma çıktı oluşturmadan durdu. Windows kurulumu, gerçek kurum içi özellik, kullanıcı onayı ve dış paylaşım izni doğrulanmadı.
+- UTF-8 dışındaki metinler engellenir. Dönüşüm kuralları metin tabanlıdır. Roslyn sabit incelemesi tek dosya kapsamındadır. İsim çakışmaları, eksik sözlük, kişisel veri ve dinamik servis hedefleri için insan incelemesi gerekir. Dizin bazında hariç tutulan dosyaların içerikleri özetlenmez. Eş zamanlı dosya sistemi değişikliklerine karşı sabit, güvenilir bir çalışma kopyası kullan.

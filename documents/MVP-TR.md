@@ -2,7 +2,7 @@
 
 **Hedef** — Windows ve .NET 10 üzerinde bir MVC + Blazor çözümünün seçilen bölümünü yerelde maskele, dışarıda yapılan değişikliği ayrı bir inceleme dalına geri getir. Kullanıcı, sonuçları incelemeden hiçbir dosya paylaşılmaz ve kaynak çalışma ağacı değişmez.
 
-**Durum** — Uygulama planı. Aşağıdaki komutlar tasarım hedefidir. Mevcut CLI davranışı korunacak. Tüm T01–T08 görevleri sürüm için zorunlu. Bir alt görevi kapatırken ilgili test veya PR bağlantısını ekle. Gerçek isimleri, örnek kurum verilerini, eşleştirmeleri ve yerel raporları bu repoya yükleme.
+**Durum** — [Yerel pilot ve doğrulama kaydı](PILOT-TR.md). Sürüm beklemede. Mevcut CLI davranışı korunacak. Tüm T01–T08 görevleri sürüm için zorunlu. Bir alt görevi kapatırken ilgili test veya PR bağlantısını ekle. Gerçek isimleri, örnek kurum verilerini, eşleştirmeleri ve yerel raporları bu repoya yükleme.
 
 ## Teslim sırası
 
@@ -112,10 +112,12 @@ A ve B tek başına dış paylaşıma hazır sürüm sayılmaz. Önce küçük b
 
 ## T08 · Yerel pilot ve sürüm kararı
 
+[Windows kurulum ve kurtarma kılavuzu](PILOT-TR.md) · [Kurulu paket testi](../tests/CodeBleach.IntegrationTests/PilotWindowsTests.cs). Linux doğrulaması tek başına sürüm onayı sağlamaz.
+
 - [ ] **8.1** Temiz bir Windows ortamında paket kurulumu, örnek özel kural dosyası, komutlar, çıkış kodları, iptal ve kurtarma yönergelerini doğrula.
 - [ ] **8.2** Kurum içinde bir özellik üzerinde dışarı veri göndermeden prova yap. Yerel bir geliştirici dış agent rolünde yeni dosya eklesin ve mevcut bir akışı değiştirsin.
 - [ ] **8.3** Dosya listesini, kalan iş bağlamını, kişisel veri adaylarını ve kurumun paylaşım iznini yerelde incele. Onay yoksa pilot yerel kalır.
-- [ ] **8.4** Test edilen commit’i, paket sürümünü ve bilinen sınırları kaydet. Açık veri kaybı veya sızıntı riski varsa sürüm çıkarma.
+- [x] **8.4** Test edilen commit’i, paket sürümünü ve bilinen sınırları kaydet. Açık veri kaybı veya sızıntı riski varsa sürüm çıkarma.
 
 **Bitti ölçütü** — Pilot geri alınabilir, yalnızca beklenen değişiklikler görünür, kaynak korunur ve tüm testler geçer. Dış paylaşım her çıktı için ayrıca değerlendirilir.
 

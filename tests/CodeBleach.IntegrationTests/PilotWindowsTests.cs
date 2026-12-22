@@ -1,0 +1,73 @@
+using System.Diagnostics;
+using CodeBleach.Pilot;
+using static CodeBleach.Pilot.ProcessRunner;
+
+public sealed class WindowsPilotFactAttribute : FactAttribute
+{
+    public WindowsPilotFactAttribute()
+    {
+        if (!OperatingSystem.IsWindows() || !File.Exists(Environment.GetEnvironmentVariable("CODEBLEACH_GITLEAKS"))
+            || !File.Exists(Environment.GetEnvironmentVariable("CODEBLEACH_TOOL")))
+            Skip = "Requires Windows, CODEBLEACH_TOOL and CODEBLEACH_GITLEAKS.";
+    }
+}
+
+public partial class PilotTests
+{
+    [WindowsPilotFact]
+    public async Task InstalledToolCompletesLocalWindowsPilot()
+    {
+        async Task<string> Cli(int expected, params string[] args)
+        {
+            var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("CODEBLEACH_TOOL")!)
+            {
+                UseShellExecute=false, WorkingDirectory=root, RedirectStandardOutput=true
+            };
+            foreach (var arg in args) start.ArgumentList.Add(arg);
+            using var process=Process.Start(start)!;
+            var output=process.StandardOutput.ReadToEndAsync();
+            await process.WaitForExitAsync();
+            Assert.Equal(expected,process.ExitCode);
+            return await output;
+        }
+
+        var tests=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"../../../.."));
+        foreach (var relative in File.ReadAllLines(Path.Combine(tests,"pilot-files.txt")))
+        {
+            var path=Path.Combine(Source,relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.Copy(Path.Combine(tests,"pilot",relative),path);
+        }
+        Git(Source,"init","-q");
+        Git(Source,"config","core.autocrlf","false");
+        CommitPilot();
+        var head=CleanHead(Source);
+        var rules=Path.Combine(root,"rules.json");
+        File.WriteAllText(rules,"""{"Names":["OrnekKent","ÖrnekKent","OK"],"Targets":{"ornekkent.test":"node.invalid"}}""");
+        await Cli(2,"import");
+        await Cli(1,"scan",Source,rules);
+        await Cli(0,"export",Source,rules,State,Output,"--reviewed");
+        await Cli(0,"audit",Source,rules,State,Output);
+        await Cli(0,"roundtrip",Source,rules,State,Output);
+        var second=Path.Combine(root,"second");
+        await Cli(0,"export",Source,rules,State,second,"--reviewed");
+        Assert.Equal(Inventory.Read(Output).ToArray(),Inventory.Read(second).ToArray());
+
+        File.WriteAllText(Path.Combine(Output,"Added.cs"),"public class Added {}");
+        File.WriteAllText(Path.Combine(Output,"Added.razor"),"<p>Added</p>");
+        var smoke=Path.Combine(Output,"Checks","Smoke.cs");
+        File.WriteAllText(smoke,File.ReadAllText(smoke).Replace("Total(2)","Total(1 + 1)"));
+        await Cli(1,"audit",Source,rules,State,Output);
+        var preview=await Cli(0,"import",Source,rules,State,Output,"--dry-run");
+        var digest=preview.Trim().Split('\n').Last().Trim();
+        var review=Path.Combine(root,"review");
+        await Cli(1,"import",Source,rules,State,Output,"--approve","stale",review);
+        Assert.False(Directory.Exists(review));
+        await Cli(0,"import",Source,rules,State,Output,"--approve",digest,review);
+        Assert.True(File.Exists(Path.Combine(review,"Added.cs")));
+        Assert.True(File.Exists(Path.Combine(review,"Added.razor")));
+        Assert.Contains("OrnekKent.Summary.Total(1 + 1)",File.ReadAllText(Path.Combine(review,"Checks","Smoke.cs")));
+        Assert.Equal(head,CleanHead(Source));
+        Assert.False(File.Exists(Path.Combine(Source,"Added.cs")));
+    }
+}

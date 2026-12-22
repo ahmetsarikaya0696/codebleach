@@ -21,6 +21,7 @@ public static class ProgramRoot
 
         var rootCommand = new RootCommand(
             "CodeBleach — Industrial-grade code obfuscation for AI-safe sharing.\n\n" +
+            "Local pilot: scan, export, audit, roundtrip, import. Use scan --help for syntax.\n\n" +
             "Quick Recipes:\n" +
             "  codebleach .                                 Obfuscate current directory (Level 2)\n" +
             "  codebleach sanitize ./src                    Obfuscate ./src directory\n" +
