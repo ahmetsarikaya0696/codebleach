@@ -42,7 +42,23 @@ public sealed class Mask
     {
         var map = new Dictionary<string,string>();
         int index = 0;
-        foreach (string key in rules.Names.Order(StringComparer.Ordinal))
+        var spellings = new SortedSet<string>(rules.Names,StringComparer.Ordinal);
+        foreach (var name in rules.Names)
+        {
+            if (string.IsNullOrWhiteSpace(name) || name.Length>128) throw new InvalidDataException();
+            var needle = Scanner.Fold(name);
+            if (needle.Length == 0) throw new InvalidDataException();
+            foreach (var text in files.Where(i=>i.Decision=="text").SelectMany(i=>new[]{i.Path,i.Text}))
+            {
+                var folded = Scanner.Fold(text);
+                if (folded.Length != text.Length) continue; // unmatched forms still block the final audit
+                for (int i=folded.IndexOf(needle,StringComparison.Ordinal); i>=0;
+                     i=folded.IndexOf(needle,i+1,StringComparison.Ordinal))
+                    if (Scanner.Boundary(text,i,needle.Length))
+                        spellings.Add(text.Substring(i,needle.Length));
+            }
+        }
+        foreach (string key in spellings)
         {
             if (!Regex.IsMatch(key, @"^\p{L}[\p{L}\p{N}_. -]*$")) throw new InvalidDataException();
             map.Add(key, $"CbAlias{++index:D6}");
