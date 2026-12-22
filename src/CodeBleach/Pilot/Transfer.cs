@@ -54,6 +54,8 @@ public static class Transfer
                 if (ProcessRunner.CleanHead(source) != head) throw new InvalidDataException();
                 record.Save(state,output);
                 saved = true;
+                var stored = Ledger.Load(state,output,source,rules);
+                RoundTrip.Verify(stored,stage,rules,ct);
             },ct);
         }
         catch
