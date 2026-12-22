@@ -41,12 +41,14 @@ A ve B tek başına dış paylaşıma hazır sürüm sayılmaz. Önce küçük b
 
 ## T03 · Salt okunur tarama ve yerel sözlük
 
-- [ ] **3.1** `scan` ile dosya yollarını ve içerikleri tara. Bulgular için kural, maskeli konum, satır ve önem derecesi ver. Ham değerleri konsola, hata metnine veya rapora yazma.
-- [ ] **3.2** Kurum ve proje adı, kısaltmalar, eski adlar, Türkçe İ/ı, ASCII, farklı harf büyüklükleri ve birleşik semboller için özel sözlük desteği ekle. Kısa adlarda sözcük ve sembol sınırlarını uygula.
-- [ ] **3.3** Sabit adresleri ve parçalarını ara.
-  - [ ] **3.3.1** URL, IP, port, domain, UNC, yerel yol, route, HttpClient, Refit, Razor bağlantıları, JS fetch, SQL ve yapılandırma değerlerini kapsa.
-  - [ ] **3.3.2** Roslyn ile sabit birleşimleri çöz. Interpolasyonlarda sabit bölümleri denetle. Kodlanmış URL ve HTML gösterimlerini de tara. Çözülemeyen şüpheli hedefleri incelemeye gönder.
-- [ ] **3.4** TCKN, IBAN, telefon, e-posta, ad-soyad içeren örnek kayıtlar, bağlantı dizeleri, anahtar ve token adaylarını işaretle. Serbest metindeki kişisel veriler için insan incelemesi iste.
+[Tarama testleri](../tests/CodeBleach.IntegrationTests/PilotScanTests.cs) · codebleach scan SOURCE RULES. Satır 0 dosya yoludur. Serbest metni, dinamik adresleri ve çözülemeyen dış başvuruları elle incele.
+
+- [x] **3.1** `scan` ile dosya yollarını ve içerikleri tara. Bulgular için kural, maskeli konum, satır ve önem derecesi ver. Ham değerleri konsola, hata metnine veya rapora yazma.
+- [x] **3.2** Kurum ve proje adı, kısaltmalar, eski adlar, Türkçe İ/ı, ASCII, farklı harf büyüklükleri ve birleşik semboller için özel sözlük desteği ekle. Kısa adlarda sözcük ve sembol sınırlarını uygula.
+- [x] **3.3** Sabit adresleri ve parçalarını ara.
+  - [x] **3.3.1** URL, IP, port, domain, UNC, yerel yol, route, HttpClient, Refit, Razor bağlantıları, JS fetch, SQL ve yapılandırma değerlerini kapsa.
+  - [x] **3.3.2** Roslyn ile sabit birleşimleri çöz. Interpolasyonlarda sabit bölümleri denetle. Kodlanmış URL ve HTML gösterimlerini de tara. Çözülemeyen şüpheli hedefleri incelemeye gönder.
+- [x] **3.4** TCKN, IBAN, telefon, e-posta, ad-soyad içeren örnek kayıtlar, bağlantı dizeleri, anahtar ve token adaylarını işaretle. Serbest metindeki kişisel veriler için insan incelemesi iste.
 
 **Kabul** — Test listesindeki tüm pozitif örnekler bulunur, negatif örnekler bozulmaz. Tarama kaynak dosyalarını değiştirmez. Bu sonuç bilinmeyen kişisel verilerin tamamının bulunacağını garanti etmez.
 

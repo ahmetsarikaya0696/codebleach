@@ -1,0 +1,44 @@
+using System.Text.Json;
+
+namespace CodeBleach.Pilot;
+
+public record Rules(string[] Names, Dictionary<string,string> Targets);
+
+public static class PilotCli
+{
+    public static int Run(string[] args)
+    {
+        using var stop = new CancellationTokenSource();
+        void Cancel(object? sender, ConsoleCancelEventArgs e) { e.Cancel = true; stop.Cancel(); }
+        Console.CancelKeyPress += Cancel;
+        try
+        {
+            if (args.Length < 3) return 2;
+            string source = Inventory.Root(args[1]);
+            string rulesPath = Path.GetFullPath(args[2]);
+            if (rulesPath.StartsWith(source + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                return 2;
+            var rules = JsonSerializer.Deserialize<Rules>(File.ReadAllText(rulesPath))!;
+            if (rules.Names.Length == 0 || rules.Names.Any(string.IsNullOrWhiteSpace)) return 2;
+            if (args is ["scan", _, _])
+            {
+                int status = 0;
+                var files = Inventory.Read(source, stop.Token);
+                for (int i = 0; i < files.Count; i++)
+                {
+                    foreach (var f in Scanner.Scan(files[i], i+1, rules.Names).Distinct())
+                    {
+                        Console.WriteLine($"F{f.File:D5} L{f.Line} {f.Severity} {f.Rule}");
+                        if (f.Severity == "block") status = 1;
+                    }
+                }
+                Console.WriteLine("Review free text and dynamic destinations locally.");
+                return status;
+            }
+            return 2;
+        }
+        catch (OperationCanceledException) { return 130; }
+        catch (Exception) { Console.Error.WriteLine("Local validation failed. No approval."); return 1; }
+        finally { Console.CancelKeyPress -= Cancel; }
+    }
+}
