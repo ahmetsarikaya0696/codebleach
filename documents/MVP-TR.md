@@ -66,10 +66,12 @@ A ve B tek başına dış paylaşıma hazır sürüm sayılmaz. Önce küçük b
 
 ## T05 · Dışa aktarma ve bağımsız son kontrol
 
-- [ ] **5.1** `export` ve `audit` için ortak dosya politikasını uygula. Son taramayı yalnızca dönüşüm listesinden değil, diskteki tüm çıktı ve yollardan yeniden yap.
-- [ ] **5.2** Yasaklı sözlük, gerçek adresler, sırlar, kişisel veri adayları ve beklenmeyen dosyaları denetle. Yerel Gitleaks taramasını ek kontrol olarak çalıştır. Tarayıcı hatası, açık bulgu veya incelenmemiş dosya başarı sayılmaz.
+[Disk denetimi](../tests/CodeBleach.IntegrationTests/PilotAuditTests.cs) · Gitleaks 8.24.3 ile sentetik çıktı denetlendi. Ağsız derleme ve UI sınaması ayrı yerel adımdır. Çıktı yalnızca adaydır.
+
+- [x] **5.1** `export` ve `audit` için ortak dosya politikasını uygula. Son taramayı yalnızca dönüşüm listesinden değil, diskteki tüm çıktı ve yollardan yeniden yap.
+- [x] **5.2** Yasaklı sözlük, gerçek adresler, sırlar, kişisel veri adayları ve beklenmeyen dosyaları denetle. Yerel Gitleaks taramasını ek kontrol olarak çalıştır. Tarayıcı hatası, açık bulgu veya incelenmemiş dosya başarı sayılmaz.
 - [ ] **5.3** Ayrı ve izole bir kopyada derle, test et, MVC sayfası ve Blazor bileşenini aç. Gerçek ağ hedeflerine çıkışı kapat. Derleme artıkları paylaşım dizinine dönmesin.
-- [ ] **5.4** Onaylanmış dosya listesini ve özetleri yerelde sakla. Sonradan değişen çıktının onayını geçersiz kıl. Otomatik yükleme, push veya geçmiş aktarımı yapma.
+- [x] **5.4** Onaylanmış dosya listesini ve özetleri yerelde sakla. Sonradan değişen çıktının onayını geçersiz kıl. Otomatik yükleme, push veya geçmiş aktarımı yapma.
 
 **Kabul** — Çıktıya sonradan eklenen tek bir yasaklı dosya veya adres işlemi başarısız kılar. Temiz kopya bağımsız derlenir ve örnek akışları çalıştırır.
 

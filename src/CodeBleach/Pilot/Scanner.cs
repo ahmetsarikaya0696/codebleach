@@ -36,7 +36,7 @@ public static class Scanner
         \b(?:\d{11}|TR(?:\s*\d){24})\b|(?:\+?90[\s-]?)?0?5\d\d(?:[ -]?\d){7}\b|[\w.+-]+@[\w.-]+\.\w+|(?:ad\s*soyad|full.?name|password|pwd|secret|api.?key|access.?token|token|connectionstrings?|data source|server)\b["']?\s*[:=]|bearer\s+\S+|-----BEGIN .*PRIVATE KEY|eyJ[\w-]+\.[\w-]+\.
         """);
     static readonly Regex Address = Pattern("""
-        (?:https?|ftp|wss?)://|\\\\[^\\]|[a-z]:[\\/]|(?:\d{1,3}\.){3}\d{1,3}|:\d{2,5}\b|(?:[\w-]+\.)+(?:com|net|org|tr|io|dev|local|internal|test|gov|edu|corp|lan|cloud|app|co|biz|info)\b|(?:^|[\s"=])/(?:home|users|var|opt)/
+        (?:https?|ftp|wss?)://|\\\\[^\\]|\b[a-z]:[\\/]|(?:\d{1,3}\.){3}\d{1,3}|:\d{2,5}\b|(?:[\w-]+\.)+(?:com|net|org|tr|io|dev|local|internal|test|gov|edu|corp|lan|cloud|app|co|biz|info)\b|(?:^|[\s"=])/(?:home|users|var|opt)/
         """);
     static readonly Regex Review = Pattern("""
         \b(?:fetch|HttpClient|BaseAddress|Refit|Route|HttpGet|HttpPost|GetAsync|PostAsync|href|src|ActionLink|MapGet|MapPost|FROM|JOIN)\b|@page\b|//|<!--|/\*|\$"
@@ -54,7 +54,7 @@ public static class Scanner
             var text = WebUtility.HtmlDecode(Uri.UnescapeDataString(raw));
             if (names.Any(n => ContainsName(text,n))) yield return new(number,line,"dictionary","block");
             if (Sensitive.IsMatch(text)) yield return new(number,line,"personal-or-secret","block");
-            if (Address.IsMatch(text.Replace("Microsoft.NET.Test.Sdk", "TestSdk").Replace("Microsoft.NET.Sdk", "DotNetSdk"))) yield return new(number,line,"endpoint","block");
+            if (Address.IsMatch(Regex.Replace(text, @"https?:\/\/[a-z0-9-]+\.invalid(?=[\/\s""']|$)", "local").Replace("Microsoft.NET.Test.Sdk", "TestSdk").Replace("Microsoft.NET.Sdk", "DotNetSdk"))) yield return new(number,line,"endpoint","block");
             if (Review.IsMatch(text)) yield return new(number,line,"context","review");
         }
         foreach (var f in Inspect(file.Path,0)) yield return f;

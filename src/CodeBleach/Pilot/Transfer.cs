@@ -1,0 +1,67 @@
+namespace CodeBleach.Pilot;
+
+public static class Transfer
+{
+    public static void Check(string directory, Ledger ledger, Rules rules, CancellationToken ct)
+    {
+        var actual = Inventory.Read(directory,ct);
+        var expected = ledger.Files.ToDictionary(f => f.Mask);
+        if (actual.Count != expected.Count) throw new InvalidDataException();
+        foreach (var item in actual)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (item.Decision != "text" || !expected.TryGetValue(item.Path, out var stamp) ||
+                stamp.ExportHash != Ledger.Hash(item.Bytes) ||
+                Scanner.Scan(item,0,[..rules.Names,..rules.Targets.Keys]).Any(f => f.Severity == "block"))
+                throw new InvalidDataException();
+        }
+    }
+
+    public static void Audit(string directory, Ledger ledger, Rules rules, string state, CancellationToken ct)
+    {
+        Check(directory,ledger,rules,ct);
+        var scanner = Environment.GetEnvironmentVariable("CODEBLEACH_GITLEAKS");
+        if (scanner == null || !Path.IsPathFullyQualified(scanner)) throw new InvalidDataException();
+        ProcessRunner.Run(state, scanner, "dir", "--redact", "--no-banner", "--exit-code", "1", directory);
+        Check(directory,ledger,rules,ct);
+    }
+
+    public static int Execute(string[] args, string source, Rules rules, CancellationToken ct)
+    {
+        if (args is not (["export",_,_,_,_,"--reviewed"] or ["audit",_,_,_,_])) return 2;
+        var state = Inventory.Root(args[3]);
+        var output = Inventory.Root(args[4]);
+        Inventory.Separate(source,state,output);
+        if (Path.GetFullPath(args[2]).StartsWith(output + Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException();
+        if (args[0] == "audit")
+        {
+            Audit(output,Ledger.Load(state,output,source,rules),rules,state,ct);
+            return 0;
+        }
+        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
+        string head = ProcessRunner.CleanHead(source);
+        var inventory = Inventory.Read(source,ct);
+        var tracked = ProcessRunner.Git(source,"ls-files","-z").Split('\0').ToHashSet();
+        if (inventory.Any(i => i.Decision == "text" && !tracked.Contains(i.Path))) throw new InvalidDataException();
+        var (record,files) = Mask.Prepare(source,head,rules,inventory);
+        bool saved = false;
+        try
+        {
+            Inventory.Stage(source,state,output,files,stage =>
+            {
+                Audit(stage,record,rules,state,ct);
+                if (ProcessRunner.CleanHead(source) != head) throw new InvalidDataException();
+                record.Save(state,output);
+                saved = true;
+            },ct);
+        }
+        catch
+        {
+            if (saved) File.Delete(Ledger.FileName(state,output));
+            throw;
+        }
+        Console.WriteLine("Local candidate only. Offline build, UI and disclosure review required.");
+        return 0;
+    }
+}
