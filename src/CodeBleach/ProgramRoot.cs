@@ -19,14 +19,14 @@ public static class ProgramRoot
         if (args.FirstOrDefault()=="solution") return Solutions.SolutionExport.Run(args[1..]);
         if (args.FirstOrDefault()?.EndsWith(".slnx",StringComparison.OrdinalIgnoreCase)==true)
             return Solutions.SolutionExport.Run(args);
-        if (args.FirstOrDefault() is "scan" or "export" or "audit" or "import" or "roundtrip") return Pilot.PilotCli.Run(args);
+        if (args.FirstOrDefault() is "scan" or "export" or "audit" or "import" or "solution-import" or "roundtrip") return Pilot.PilotCli.Run(args);
         args = PreprocessArgs(args);
 
         var rootCommand = new RootCommand(
             "CodeBleach — Industrial-grade code obfuscation for AI-safe sharing.\n\n" +
-            "Local pilot: scan, export, audit, roundtrip, import. Use scan --help for syntax.\n\n" +
+            "Local pilot: scan, export, audit, roundtrip, import, solution-import. Use scan --help for syntax.\n\n" +
             "Quick Recipes:\n" +
-            "  codebleach Example.slnx -o ../review          Mask solution and local NuGet dependencies\n" +
+            "  codebleach Example.slnx -o ../review          Mask solution and private NuGet dependencies\n" +
             "  codebleach .                                 Obfuscate current directory (Level 2)\n" +
             "  codebleach sanitize ./src                    Obfuscate ./src directory\n" +
             "  codebleach sanitize ./src --scope database   Only obfuscate SQL/database code\n" +
