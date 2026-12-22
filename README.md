@@ -1,5 +1,7 @@
 # CodeBleach
 
+[SLNX export with local NuGet dependencies (TR)](documents/SLNX-TR.md)
+
 > **Local .NET 10 pilot** · [Windows setup, commands and validation status (TR)](documents/PILOT-TR.md). Pending Windows and internal pilot approval.
 
 **Industrial-grade multi-language code obfuscator for sharing code with AI assistants**
