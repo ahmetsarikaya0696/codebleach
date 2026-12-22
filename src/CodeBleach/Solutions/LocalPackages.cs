@@ -132,7 +132,10 @@ public sealed class LocalPackages
             if (choices.Count>1 && choices.Select(p=>Ledger.Hash(File.ReadAllBytes(p.File))).Distinct().Count()>1)
                 throw new InvalidDataException();
             var package=choices.First();
-            if (Selected.Contains(package)) continue;
+            // Reading a cached archive again creates fresh XML nodes. Deduplicate by
+            // NuGet identity only after validating the candidate archives above.
+            if (Selected.Any(p=>p.Version==package.Version &&
+                StringComparer.OrdinalIgnoreCase.Equals(p.Id,package.Id))) continue;
             if (Selected.Count>=256) throw new InvalidDataException();
             Selected.Add(package);
             foreach (var child in package.Children()) pending.Enqueue(child);
