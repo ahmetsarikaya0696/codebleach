@@ -49,6 +49,13 @@ public partial class PilotTests
         await Cli(0,"export",Source,rules,State,Output,"--reviewed");
         await Cli(0,"audit",Source,rules,State,Output);
         await Cli(0,"roundtrip",Source,rules,State,Output);
+        var record=Ledger.FileName(State,Output);
+        var backup=File.ReadAllBytes(record);
+        File.WriteAllBytes(record,[1,2,3]);
+        await Cli(1,"audit",Source,rules,State,Output);
+        await Cli(1,"import",Source,rules,State,Output,"--dry-run");
+        File.WriteAllBytes(record,backup);
+        await Cli(0,"audit",Source,rules,State,Output);
         var second=Path.Combine(root,"second");
         await Cli(0,"export",Source,rules,State,second,"--reviewed");
         Assert.Equal(Inventory.Read(Output).ToArray(),Inventory.Read(second).ToArray());

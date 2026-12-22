@@ -114,7 +114,7 @@ A ve B tek başına dış paylaşıma hazır sürüm sayılmaz. Önce küçük b
 
 ## T08 · Yerel pilot ve sürüm kararı
 
-[Windows kurulum ve kurtarma kılavuzu](PILOT-TR.md) · [Kurulu paket testi](../tests/CodeBleach.IntegrationTests/PilotWindowsTests.cs). Linux doğrulaması tek başına sürüm onayı sağlamaz.
+[Windows kurulum ve kurtarma kılavuzu](PILOT-TR.md) · [Kurulu paket testi](../tests/CodeBleach.IntegrationTests/PilotWindowsTests.cs). [Kabul betiği](../tests/Invoke-PilotAcceptance.ps1) zorunlu testlerin sonucunu ve paket özetini doğrular. Linux provası sürüm onayı sağlamaz.
 
 - [ ] **8.1** Temiz bir Windows ortamında paket kurulumu, örnek özel kural dosyası, komutlar, çıkış kodları, iptal ve kurtarma yönergelerini doğrula.
 - [ ] **8.2** Kurum içinde bir özellik üzerinde dışarı veri göndermeden prova yap. Yerel bir geliştirici dış agent rolünde yeni dosya eklesin ve mevcut bir akışı değiştirsin.

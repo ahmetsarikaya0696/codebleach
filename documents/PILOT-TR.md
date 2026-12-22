@@ -4,24 +4,33 @@
 
 ## Windows üzerinde sentetik prova
 
-.NET 10 SDK, Git ve güvenilir bir Gitleaks kurulumu gerekir. Depo kökünde PowerShell ile çalıştır. Paketleri ve araçları erişimi kısıtlı bir geçici klasörde tut.
+[Doğrulama betiği](../tests/Invoke-PilotAcceptance.ps1) için temiz bir Windows sanal makinesi, PowerShell 7.2+, .NET 10 SDK, Git, Edge ve güvenilir Gitleaks kurulumu gerekir. Kurum kimlik bilgilerini makineye aktarma. Git deposunun kökünde aşağıdaki hazırlığı yap. Tarayıcı yolunu kurulumla eşleştir.
 
 ```powershell
-$ErrorActionPreference = 'Stop'
-$lab = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory -Path $lab | Out-Null
+$env:POWERSHELL_TELEMETRY_OPTOUT = '1'
+$env:POWERSHELL_UPDATECHECK = 'Off'
 $env:CODEBLEACH_GITLEAKS = (Get-Command gitleaks.exe -ErrorAction Stop).Source
-dotnet pack src/CodeBleach -c Release -o "$lab/packages" -p:PackageVersion=2.5.0-pilot.2
-if ($LASTEXITCODE) { throw 'pack' }
-'<configuration><packageSources><clear /></packageSources></configuration>' | Set-Content "$lab/offline.config" -Encoding utf8
-dotnet tool install CodeBleach --tool-path "$lab/tool" --add-source "$lab/packages" --configfile "$lab/offline.config" --version 2.5.0-pilot.2
-if ($LASTEXITCODE) { throw 'install' }
-$env:CODEBLEACH_TOOL = (Get-Item "$lab/tool/codebleach.exe").FullName
-dotnet test tests/CodeBleach.IntegrationTests --filter FullyQualifiedName~InstalledToolCompletesLocalWindowsPilot
-if ($LASTEXITCODE) { throw 'pilot' }
+$env:CODEBLEACH_BROWSER = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
+pwsh -NoProfile -File tests/Invoke-PilotAcceptance.ps1 -Mode Prepare
 ```
 
-Tek testin geçtiğini doğrula. Atlanan test kabul sayılmaz. [Test](../tests/CodeBleach.IntegrationTests/PilotWindowsTests.cs) yeni bir Git deposunda iki çıktı üretir, DPAPI kaydını tekrar okur, bir metodu değiştirir, iki dosya ekler ve yalnızca inceleme dalında uygulandığını sınar. Gerçek uygulamayı çalıştırmaz.
+Önbellek hazırlandıktan sonra sanal makinenin ağ bağdaştırıcılarını hipervizörden ayır. Aynı oturumdan çalıştır.
+
+```powershell
+pwsh -NoProfile -File tests/Invoke-PilotAcceptance.ps1 -Mode Verify
+if ($LASTEXITCODE) { throw 'Windows kabulü tamamlanamadı' }
+```
+
+Betik yerel kaynaktan yeni bir araç kurulumu yapar. [Kurulu paket testi](../tests/CodeBleach.IntegrationTests/PilotWindowsTests.cs) iki çıktı üretir, bozuk DPAPI kaydını reddeder, yedeği geri yükler, bir metodu değiştirir ve iki dosya ekler. Değişikliklerin yalnızca inceleme dalında olduğunu doğrular. Atlanan veya eksik zorunlu test kabul sayılmaz. Geçici çalışma dizininde pilot.trx ve başarılı koşuda evidence.json saklanır. Bu klasörü paylaşma.
+
+Rehearse modu Linux üzerinde geliştirme provası içindir. Windows kabulü veya dış paylaşım yetkisi vermez. Ana makinedeki kişisel kimlik bilgilerini, aktif ağ bağlantısını veya müşteri kodunu bu doğrulamaya dahil etme.
+
+## Kurum içi son kontrol
+
+1. Ayrı bir özellik ve bağımlılıkları için izin verilen temiz bir yerel Git kopyası seç. Varsa gerçek kimlik ve istemci sağlayıcılarını yerel karşılıklarla değiştir. Kaynağı, çıktıyı veya raporları dışarı iletme.
+2. Listeyi, sözlüğü ve kalan metinleri yerel olarak gözden geçir. Maskeli kopyayı ağsız ortamda derleyip aynı kullanıcı akışını sına.
+3. İkinci bir geliştirici yerel kopyada yeni bir dosya eklesin ve bir akışı değiştirsin. Değişiklikleri önce kuru çalıştırmada, sonra ayrı inceleme dalında karşılaştır. Kaynağın korunduğunu ve yalnızca beklenen değişikliklerin geldiğini kaydet.
+4. Kurum içinde test edilen commit, paket özeti, Windows sonucu ve inceleme kararını kaydet. Dış paylaşım izni her çıktı için ayrıdır. Herhangi bir belirsizlikte yayın yapma.
 
 ## Komutlar
 
@@ -53,7 +62,7 @@ codebleach import SOURCE RULES STATE OUTPUT --approve DIGEST REVIEW
 ## Kanıt ve açık sınırlar
 
 - Fork'ta 4a631c3 tabanında Linux x64 SDK 10.0.100, Gitleaks 8.24.3 ve Chromium 140 kullanıldı. Sentetik 14 dosya geri dönüşte bayt düzeyinde eşleşti. Özgün, maskeli ve geri çevrilmiş kopyalar ayrı dizinlerde yerel önbellekten derlendi. Üç test ve altı DOM kontrolü geçti. WASM görevleri süreç içinde çalıştı. Tarayıcı yalnızca loopback kullandı. İşletim sistemi seviyesinde ağ yalıtımı sınanmadı.
-- T08 yerel Debug paketi 2.5.0-pilot.2 kuruldu. Linux üzerinde DPAPI gerektiren dışa aktarma çıktı oluşturmadan durdu. Windows kurulumu, gerçek kurum içi özellik, kullanıcı onayı ve dış paylaşım izni doğrulanmadı.
+- İlk T08 yerel Debug paketi 2.5.0-pilot.2 kuruldu. Güncel kabul betiği 2.5.0-pilot.3 Release paketini kullanır. Linux üzerinde DPAPI gerektiren dışa aktarma çıktı oluşturmadan durdu. Windows kurulumu, gerçek kurum içi özellik, kullanıcı onayı ve dış paylaşım izni doğrulanmadı.
 - UTF-8 dışındaki metinler engellenir. Dönüşüm kuralları metin tabanlıdır. Roslyn sabit incelemesi tek dosya kapsamındadır. İsim çakışmaları, eksik sözlük, kişisel veri ve dinamik servis hedefleri için insan incelemesi gerekir. Kök .git dizini dışındaki hariç dosya ve klasörler toplu özetle denetlenir. Git durumu ve HEAD ayrıca karşılaştırılır. Eş zamanlı dosya sistemi değişikliklerine karşı sabit, güvenilir bir çalışma kopyası kullan.
 
 ## Özel kaynaklar ve yerel karşılıklar
@@ -71,22 +80,4 @@ V2 kayıtları Windows kullanıcı profiline, kaynak köküne ve çıktı yoluna
 
 ## Yalıtılmış derleme ve tarayıcı kontrolü
 
-[Doğrulama aracı](../tests/PilotValidation/Program.cs) yalnızca depodaki sentetik örneği kullanır. Gerçek müşteri ağacı veya düzenlenerek geri dönen kod çalıştırılmaz. Temiz bir Windows sanal makinesinde .NET 10 SDK, Git, Gitleaks ve Edge kur. Paketleri güvenilir kaynaklardan önceden hazırla. Kurum erişim bilgisi veya yazılabilir ana makine paylaşımı verme.
-
-```powershell
-dotnet restore tests/pilot/Pilot.slnx
-dotnet build tests/PilotValidation -c Release
-$env:CODEBLEACH_BROWSER = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
-$env:CODEBLEACH_GITLEAKS = (Get-Command gitleaks.exe -ErrorAction Stop).Source
-```
-
-Sanal makinenin ağ bağdaştırıcılarını hipervizörden ayır. Aynı PowerShell oturumunda çalıştır.
-
-```powershell
-dotnet tests/PilotValidation/bin/Release/net10.0/PilotValidation.dll
-if ($LASTEXITCODE) { throw 'Çevrimdışı denetim geçmedi' }
-```
-
-Komut Windows dışında veya etkin ağ algıladığında 2 döner. Bağdaştırıcı kontrolü ağ yalıtımını kendi başına sağlamaz. Üç ayrı çalışma kopyasında paket kaynakları kapatılır. Her birinde derleme, test, MVC sayfası ve Blazor bileşeni denetlenir. Tarayıcı yalnızca ilgili yerel sunucuya bağlanabilir. Denetim sonunda özgün paylaşım adayının özetleri tekrar karşılaştırılır.
-
-Geliştirme sırasında --rehearsal ile yapılan prova sertifikasyon için geçerli değildir. Gerçek bir özellik için çalıştırılacak bağımsız kurum içi testler ayrıca kaydedilmelidir.
+[Doğrulama aracı](../tests/PilotValidation/Program.cs) yalnızca depodaki sentetik örneği kullanır. Gerçek müşteri ağacı veya düzenlenerek geri dönen kod çalıştırılmaz. Verify modunda etkin ağ tespiti kabulü durdurur. Denetim, hipervizörde ağ bağlantısının kesilmesinin yerini tutmaz. Üç ayrı kopyada paket kaynakları kapatılır. Her birinde Release derlemesi, test, MVC sayfası ve Blazor bileşeni denetlenir. Tarayıcı yalnızca ilgili yerel sunucuya bağlanabilir. Denetim sonunda paylaşım adayının özetleri yeniden karşılaştırılır.
