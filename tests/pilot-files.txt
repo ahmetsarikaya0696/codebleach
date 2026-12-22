@@ -1,0 +1,14 @@
+./Checks/Checks.csproj
+./Checks/Smoke.cs
+./Client/App.razor
+./Client/Client.csproj
+./Client/Program.cs
+./Client/wwwroot/index.html
+./Directory.Build.props
+./Pilot.slnx
+./Shared/OrnekKent.cs
+./Shared/Shared.csproj
+./Web/Program.cs
+./Web/Views/Home/Index.cshtml
+./Web/Web.csproj
+./Web/appsettings.json
