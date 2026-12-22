@@ -16,11 +16,13 @@ A ve B tek başına dış paylaşıma hazır sürüm sayılmaz. Önce küçük b
 
 ## T01 · Başlangıç ölçümü ve örnek çözüm
 
-- [ ] **1.1** .NET 10 SDK ile başlangıç commit’ini kaydet. `dotnet restore CodeBleach.slnx`, `dotnet build CodeBleach.slnx --no-restore` ve `dotnet test CodeBleach.slnx --no-build` sonuçlarını kaydet.
-- [ ] **1.2** Mevcut birim ve entegrasyon testlerine tamamen sentetik MVC, Blazor WASM, ortak sınıf kitaplığı ve test projesi ekle.
-  - [ ] **1.2.1** Sahte kurum isimleri, test etki alanları, sabit ve parçalı adresler, kişisel veri işaretleri, yorumlar, Razor ve yapılandırma örnekleri hazırla.
-  - [ ] **1.2.2** Beklenen dosya listesi, bulunması gereken işaretler ve değişmemesi gereken benzer sözcükleri test girdilerinden ayrı tut.
-- [ ] **1.3** [FileProcessor](../src/CodeBleach.Core/Services/FileProcessor.cs) kopyalama ve tarama listelerinin farkını ve [RestoreCommand](../src/CodeBleach/Commands/RestoreCommand.cs) içinde yeni dosyanın atlanmasını testlerle göster.
+[Başlangıç testleri](../tests/CodeBleach.IntegrationTests/PilotBaselineTests.cs) · b109fbe, Linux x64 SDK 10.0.100, MSBuild -m:1. Restore ve build başarılı. İki yeni test dahil 832 geçti, 4 atlandı. [Pilot](../tests/pilot/Pilot.slnx) derlendi, 1 test geçti. Ortamın IPC kısıtı nedeniyle yalnızca yerel derlemede WASM görevleri süreç içinde çalıştırıldı.
+
+- [x] **1.1** .NET 10 SDK ile başlangıç commit’ini kaydet. `dotnet restore CodeBleach.slnx`, `dotnet build CodeBleach.slnx --no-restore` ve `dotnet test CodeBleach.slnx --no-build` sonuçlarını kaydet.
+- [x] **1.2** Mevcut birim ve entegrasyon testlerine tamamen sentetik MVC, Blazor WASM, ortak sınıf kitaplığı ve test projesi ekle.
+  - [x] **1.2.1** Sahte kurum isimleri, test etki alanları, sabit ve parçalı adresler, kişisel veri işaretleri, yorumlar, Razor ve yapılandırma örnekleri hazırla.
+  - [x] **1.2.2** Beklenen dosya listesi, bulunması gereken işaretler ve değişmemesi gereken benzer sözcükleri test girdilerinden ayrı tut.
+- [x] **1.3** [FileProcessor](../src/CodeBleach.Core/Services/FileProcessor.cs) kopyalama ve tarama listelerinin farkını ve [RestoreCommand](../src/CodeBleach/Commands/RestoreCommand.cs) içinde yeni dosyanın atlanmasını testlerle göster.
 
 **Kabul** — Örnek çözüm ağdaki özel bir hizmete ihtiyaç duymadan derlenir. İki risk de tekrar üretilebilir.
 

@@ -1,0 +1,6 @@
+{
+  "names": ["OrnekKent", "ÖrnekKent", "OK"],
+  "targets": ["https://ornekkent.test", "https://ornek" , "ornekkent.test"],
+  "negative": ["Bookkeeping", "tokenizer"],
+  "blocked": ["person@example.test", "TR000000000000000000000000", "TCKN=00000000000", "Ad Soyad: Test Kişi", "Password=fake-only"]
+}
