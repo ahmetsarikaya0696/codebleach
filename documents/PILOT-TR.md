@@ -54,7 +54,7 @@ codebleach import SOURCE RULES STATE OUTPUT --approve DIGEST REVIEW
 
 - Fork'ta 4a631c3 tabanında Linux x64 SDK 10.0.100, Gitleaks 8.24.3 ve Chromium 140 kullanıldı. Sentetik 14 dosya geri dönüşte bayt düzeyinde eşleşti. Özgün, maskeli ve geri çevrilmiş kopyalar ayrı dizinlerde yerel önbellekten derlendi. Üç test ve altı DOM kontrolü geçti. WASM görevleri süreç içinde çalıştı. Tarayıcı yalnızca loopback kullandı. İşletim sistemi seviyesinde ağ yalıtımı sınanmadı.
 - T08 yerel Debug paketi 2.5.0-pilot.2 kuruldu. Linux üzerinde DPAPI gerektiren dışa aktarma çıktı oluşturmadan durdu. Windows kurulumu, gerçek kurum içi özellik, kullanıcı onayı ve dış paylaşım izni doğrulanmadı.
-- UTF-8 dışındaki metinler engellenir. Dönüşüm kuralları metin tabanlıdır. Roslyn sabit incelemesi tek dosya kapsamındadır. İsim çakışmaları, eksik sözlük, kişisel veri ve dinamik servis hedefleri için insan incelemesi gerekir. Dizin bazında hariç tutulan dosyaların içerikleri özetlenmez. Eş zamanlı dosya sistemi değişikliklerine karşı sabit, güvenilir bir çalışma kopyası kullan.
+- UTF-8 dışındaki metinler engellenir. Dönüşüm kuralları metin tabanlıdır. Roslyn sabit incelemesi tek dosya kapsamındadır. İsim çakışmaları, eksik sözlük, kişisel veri ve dinamik servis hedefleri için insan incelemesi gerekir. Kök .git dizini dışındaki hariç dosya ve klasörler toplu özetle denetlenir. Git durumu ve HEAD ayrıca karşılaştırılır. Eş zamanlı dosya sistemi değişikliklerine karşı sabit, güvenilir bir çalışma kopyası kullan.
 
 ## Özel kaynaklar ve yerel karşılıklar
 

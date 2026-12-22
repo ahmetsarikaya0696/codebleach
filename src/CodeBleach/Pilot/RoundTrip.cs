@@ -4,15 +4,17 @@ namespace CodeBleach.Pilot;
 
 public static class RoundTrip
 {
-    static string[] Exclusions(Ledger book)
+    static void CheckSource(Ledger book, CancellationToken ct)
     {
-        return book.Exclusions.Select(path =>
-        {
-            var full = Path.Combine(book.Source,path);
-            if (Directory.Exists(full)) return path;
-            using var input = File.OpenRead(Inventory.Resolve(book.Source,path));
-            return path + ":" + Convert.ToHexString(SHA256.HashData(input));
-        }).ToArray();
+        var inventory = Inventory.Read(book.Source,ct);
+        var excluded = inventory.Where(i=>i.Decision=="excluded").Select(i=>i.Path);
+        if (!book.Exclusions.SequenceEqual(excluded) ||
+            book.ExcludedDigest != SourceSnapshot.Digest(book.Source,book.Exclusions,ct) ||
+            ProcessRunner.CleanHead(book.Source)!=book.Commit)
+            throw new InvalidDataException();
+        var paths = book.Files.Select(f=>f.Path).ToHashSet(StringComparer.Ordinal);
+        if (inventory.Any(i=>i.Decision!="excluded" && !paths.Contains(i.Path)))
+            throw new InvalidDataException();
     }
 
     public static void Verify(Ledger book,string output,Rules rules,CancellationToken ct)
@@ -20,7 +22,7 @@ public static class RoundTrip
         Inventory.Separate(book.Source,output);
         if (book.Version != Ledger.CurrentVersion || book.RulesHash != Ledger.RuleHash(rules) ||
             ProcessRunner.CleanHead(book.Source)!=book.Commit) throw new InvalidDataException();
-        var before = Exclusions(book);
+        CheckSource(book,ct);
         Transfer.Check(output,book,rules,ct);
         var mask = new Mask(book.Map);
         var expected = book.Files.ToDictionary(s => s.Mask);
@@ -40,7 +42,6 @@ public static class RoundTrip
                 !File.ReadAllBytes(Inventory.Resolve(book.Source,rebuilt.Path)).SequenceEqual(rebuilt.Bytes))
                 throw new InvalidDataException();
         }
-        if (!before.SequenceEqual(Exclusions(book)) || ProcessRunner.CleanHead(book.Source)!=book.Commit)
-            throw new InvalidDataException();
+        CheckSource(book,ct);
     }
 }
