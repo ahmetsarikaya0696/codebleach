@@ -124,8 +124,24 @@ public sealed class SolutionGraph
     {
         if (!evaluated.Add(project+"|"+file)) return;
         var doc=Open(file);
+        // MSBuild imports are relative to their declaring file, items to the project.
+        // Keep the anchor in property values until their use site is known.
+        const string projectAnchor="$(MSBuildProjectDirectory)";
+        string DirectoryOf(string path)=>Path.GetDirectoryName(Path.Combine(Root,path))!;
+        var projectDir=DirectoryOf(project);
+        string AnchoredDirectory(string path)=>
+            projectAnchor+"/"+Path.GetRelativePath(projectDir,DirectoryOf(path))+"/";
+        string Rebase(string value,string directory)=>value.Replace(projectAnchor,
+            Path.GetRelativePath(directory,projectDir),StringComparison.OrdinalIgnoreCase);
         string Expand(string value) => Regex.Replace(value,@"\$\(([\w.]+)\)",m=>
-            props.GetValueOrDefault(m.Groups[1].Value,m.Value));
+            m.Groups[1].Value.ToUpperInvariant() switch
+            {
+                "MSBUILDTHISFILEDIRECTORY" => AnchoredDirectory(file),
+                "SOLUTIONDIR" => AnchoredDirectory(Entry),
+                "PROJECTDIR" => projectAnchor+"/",
+                "MSBUILDPROJECTDIRECTORY" => projectAnchor,
+                _ => props.GetValueOrDefault(m.Groups[1].Value,m.Value)
+            });
         foreach (var e in doc.Descendants())
         {
             var tag=e.Name.LocalName;
@@ -135,16 +151,16 @@ public sealed class SolutionGraph
                 props[tag]=value;
                 if (tag is "RestoreSources" or "RestoreAdditionalProjectSources")
                     foreach (var feed in value.Split(';',StringSplitOptions.RemoveEmptyEntries))
-                        Feed(Path.GetDirectoryName(Path.Combine(Root,project))!,feed);
+                        Feed(projectDir,Rebase(feed,projectDir));
             }
             if (tag=="Import" && e.Attribute("Project") is { } import && e.Attribute("Sdk")==null)
             {
-                var path=Expand(import.Value.Replace("$(MSBuildThisFileDirectory)",""));
+                var path=Rebase(Expand(import.Value),DirectoryOf(file));
                 Evaluate(Require(Relative(file,path)),project,props);
             }
             var include=(string?)e.Attribute("Include");
             if (include==null) continue;
-            include=Expand(include);
+            include=Rebase(Expand(include),projectDir);
             if (tag=="ProjectReference") Project(Relative(project,include));
             if (tag is "Compile" or "Content" or "None" or "EmbeddedResource" or "AdditionalFiles" or "RazorComponent")
             {
