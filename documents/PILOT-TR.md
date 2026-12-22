@@ -68,3 +68,25 @@ codebleach import SOURCE RULES STATE OUTPUT --approve DIGEST REVIEW
 ## Korumalı kayıt sürümü
 
 V2 kayıtları Windows kullanıcı profiline, kaynak köküne ve çıktı yoluna bağlıdır. Aday dizin görünür olmadan önce kayıt tekrar açılır ve geri dönüş doğrulanır. Eski pilot kayıtları yeni biçimde açılamaz. V1 ile düzenlenen bir çıktı varsa önce eski kurulumla ayrı bir inceleme ağacına al. Kaydı ve çıktıyı koru. Yeni sürümde temiz kaynak ve farklı bir hedef kullan.
+
+## Yalıtılmış derleme ve tarayıcı kontrolü
+
+[Doğrulama aracı](../tests/PilotValidation/Program.cs) yalnızca depodaki sentetik örneği kullanır. Gerçek müşteri ağacı veya düzenlenerek geri dönen kod çalıştırılmaz. Temiz bir Windows sanal makinesinde .NET 10 SDK, Git, Gitleaks ve Edge kur. Paketleri güvenilir kaynaklardan önceden hazırla. Kurum erişim bilgisi veya yazılabilir ana makine paylaşımı verme.
+
+```powershell
+dotnet restore tests/pilot/Pilot.slnx
+dotnet build tests/PilotValidation -c Release
+$env:CODEBLEACH_BROWSER = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
+$env:CODEBLEACH_GITLEAKS = (Get-Command gitleaks.exe -ErrorAction Stop).Source
+```
+
+Sanal makinenin ağ bağdaştırıcılarını hipervizörden ayır. Aynı PowerShell oturumunda çalıştır.
+
+```powershell
+dotnet tests/PilotValidation/bin/Release/net10.0/PilotValidation.dll
+if ($LASTEXITCODE) { throw 'Çevrimdışı denetim geçmedi' }
+```
+
+Komut Windows dışında veya etkin ağ algıladığında 2 döner. Bağdaştırıcı kontrolü ağ yalıtımını kendi başına sağlamaz. Üç ayrı çalışma kopyasında paket kaynakları kapatılır. Her birinde derleme, test, MVC sayfası ve Blazor bileşeni denetlenir. Tarayıcı yalnızca ilgili yerel sunucuya bağlanabilir. Denetim sonunda özgün paylaşım adayının özetleri tekrar karşılaştırılır.
+
+Geliştirme sırasında --rehearsal ile yapılan prova sertifikasyon için geçerli değildir. Gerçek bir özellik için çalıştırılacak bağımsız kurum içi testler ayrıca kaydedilmelidir.

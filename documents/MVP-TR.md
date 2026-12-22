@@ -66,6 +66,8 @@ A ve B tek başına dış paylaşıma hazır sürüm sayılmaz. Önce küçük b
 
 ## T05 · Dışa aktarma ve bağımsız son kontrol
 
+[Çevrimdışı doğrulayıcı](../tests/PilotValidation/Program.cs) üç ayrı kopyayı sınar. Windows sanal makinesinde bağlantısız koşu bekleniyor.
+
 [Disk denetimi](../tests/CodeBleach.IntegrationTests/PilotAuditTests.cs) · Gitleaks 8.24.3 ile sentetik çıktı denetlendi. Ağsız derleme ve UI sınaması ayrı yerel adımdır. Çıktı yalnızca adaydır.
 
 - [x] **5.1** `export` ve `audit` için ortak dosya politikasını uygula. Son taramayı yalnızca dönüşüm listesinden değil, diskteki tüm çıktı ve yollardan yeniden yap.
