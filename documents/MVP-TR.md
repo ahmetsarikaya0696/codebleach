@@ -92,9 +92,9 @@ A ve B tek başına dış paylaşıma hazır sürüm sayılmaz. Önce küçük b
 
 ## T07 · Sürüm testleri
 
-[Tur ve hata senaryoları](../tests/CodeBleach.IntegrationTests/PilotRoundTripTests.cs) · Kaynak, maske ve geri dönüş kopyalarında Release derleme, birer test ve Chromium üzerinde MVC ve Blazor DOM kontrolleri geçti. NuGet kaynakları kapalı, tarayıcı istekleri loopback ile sınırlıydı. İşletim sistemi seviyesinde ağ izolasyonu doğrulanmadı. Hariç dizinler için içerik özeti alınmaz.
+[Tur ve hata senaryoları](../tests/CodeBleach.IntegrationTests/PilotRoundTripTests.cs) · Kaynak, maske ve geri dönüş kopyalarında Release derleme, birer test ve Chromium üzerinde MVC ve Blazor DOM kontrolleri geçti. NuGet kaynakları kapalı, tarayıcı istekleri loopback ile sınırlıydı. İşletim sistemi seviyesinde ağ izolasyonu doğrulanmadı. [Kaynak denetimi](../tests/CodeBleach.IntegrationTests/PilotSnapshotTests.cs) Git tarafından izlenmeyen alt klasörleri de kapsar.
 
-- [ ] **7.1** `roundtrip` ile değişikliksiz aktarımı doğrula. Geri çevrilebilir dosyaları gerçekten yeniden oluşturup bayt düzeyinde karşılaştır. Hariç tutulan ve sentetik alanların kurum içi asıllarının değişmediğini ayrıca doğrula.
+- [x] **7.1** `roundtrip` ile değişikliksiz aktarımı doğrula. Geri çevrilebilir dosyaları gerçekten yeniden oluşturup bayt düzeyinde karşılaştır. Hariç tutulan ve sentetik alanların kurum içi asıllarının değişmediğini ayrıca doğrula.
 - [ ] **7.2** Aşağıdaki senaryoları entegrasyon testlerine bağla.
 
 | Senaryo | Beklenen sonuç |

@@ -44,7 +44,7 @@ public static class Transfer
         var inventory = Inventory.Read(source,ct);
         var tracked = ProcessRunner.Git(source,"ls-files","-z").Split('\0').ToHashSet();
         if (inventory.Any(i => i.Decision == "text" && !tracked.Contains(i.Path))) throw new InvalidDataException();
-        var (record,files) = Mask.Prepare(source,head,rules,inventory);
+        var (record,files) = Mask.Prepare(source,head,rules,inventory,ct);
         bool saved = false;
         try
         {

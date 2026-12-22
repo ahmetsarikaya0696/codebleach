@@ -38,7 +38,7 @@ public sealed class Mask
         return plain;
     }
 
-    public static (Ledger Record, Item[] Files) Prepare(string source, string commit, Rules rules, List<Item> files)
+    public static (Ledger Record, Item[] Files) Prepare(string source, string commit, Rules rules, List<Item> files, CancellationToken ct = default)
     {
         var stubs = rules.Stubs ?? new Dictionary<string,string>();
         var selected = files.Where(i => i.Decision != "excluded").ToDictionary(i => i.Path);
@@ -86,6 +86,7 @@ public sealed class Mask
         var result = new List<Item>();
         foreach (var original in files.Where(i => i.Decision != "excluded"))
         {
+            ct.ThrowIfCancellationRequested();
             var item = selected[original.Path];
             if (item.Decision != "text" || Scanner.Scan(item,0,[]).Any(f => f.Rule == "personal-or-secret"))
                 throw new InvalidDataException();
@@ -114,7 +115,8 @@ public sealed class Mask
         }
         if (result.Count == 0 || result.Select(i => i.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count() != result.Count)
             throw new InvalidDataException();
+        var excluded = files.Where(f => f.Decision == "excluded").Select(f => f.Path).ToArray();
         return (new Ledger(Ledger.CurrentVersion,source,commit,Ledger.RuleHash(rules),map,stamps.ToArray(),
-            files.Where(f => f.Decision == "excluded").Select(f => f.Path).ToArray()),result.ToArray());
+            excluded) { ExcludedDigest = SourceSnapshot.Digest(source,excluded,ct) },result.ToArray());
     }
 }

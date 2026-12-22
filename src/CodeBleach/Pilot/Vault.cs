@@ -9,7 +9,7 @@ public record Ledger(int Version, string Source, string Commit, string RulesHash
     Dictionary<string,string> Map, Stamp[] Files, string[] Exclusions)
 {
     public const int CurrentVersion = 2;
-
+    public string? ExcludedDigest { get; init; }
 
     // Bind protected state to this checkout and this specific output, not just the Windows account.
     static byte[] Context(string source, string output) =>
