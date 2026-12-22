@@ -16,7 +16,7 @@ public static class ProgramRoot
     public static async Task<int> InvokeAsync(string[] args)
     {
         // If first arg looks like a path (not a subcommand or flag), default to "sanitize"
-        if (args.FirstOrDefault() is "scan" or "export" or "audit") return Pilot.PilotCli.Run(args);
+        if (args.FirstOrDefault() is "scan" or "export" or "audit" or "import") return Pilot.PilotCli.Run(args);
         args = PreprocessArgs(args);
 
         var rootCommand = new RootCommand(
