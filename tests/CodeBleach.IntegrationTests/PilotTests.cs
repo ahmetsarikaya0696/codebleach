@@ -5,7 +5,21 @@ public partial class PilotTests : IDisposable
     string Source => Directory.CreateDirectory(Path.Combine(root, "src")).FullName;
     string State => Path.Combine(root, "state");
     string Output => Path.Combine(root, "output");
-    public void Dispose() => Directory.Delete(root, true);
+    public void Dispose()
+    {
+        // Git for Windows marks loose objects read-only. Limit cleanup to this test's sandbox.
+        if (OperatingSystem.IsWindows())
+        {
+            var options = new EnumerationOptions
+            {
+                RecurseSubdirectories = true,
+                AttributesToSkip = FileAttributes.ReparsePoint
+            };
+            foreach (var file in new DirectoryInfo(root).EnumerateFiles("*",options))
+                if (file.IsReadOnly) file.IsReadOnly = false;
+        }
+        Directory.Delete(root, true);
+    }
 
     [Fact]
     public void InventoryFailsClosed()
