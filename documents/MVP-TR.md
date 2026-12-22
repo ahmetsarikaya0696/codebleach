@@ -77,12 +77,14 @@ A ve B tek başına dış paylaşıma hazır sürüm sayılmaz. Önce küçük b
 
 ## T06 · Dış değişiklikleri içeri alma
 
-- [ ] **6.1** `import --dry-run` ile dış ağacı yereldeki ilk maskeli kopyayla karşılaştır. Dışarıdan gelen manifest, Git hook, betik veya derleme komutuna güvenme.
-  - [ ] **6.1.1** Değişen ve yeni dosyaların tamamında adları ve yolları geri çevir. Hiç takma ad içermeyen değişiklikleri de taşı.
-  - [ ] **6.1.2** Silme ve yeniden adlandırmayı ayrı göster. Açık yerel onay yoksa engelle. Belirsiz taşıma veya bilinmeyen takma adları otomatik çözme.
-  - [ ] **6.1.3** Yeni dosyalarda T02 sınırlarını tekrar uygula. Korunan ayar ve sentetik veri değişikliklerini ayrı incelemeye çıkar.
-- [ ] **6.2** Yalnızca dış değişikliklerin farkını başlangıç commit’i üzerinden ayrı bir Git worktree ve inceleme dalına uygula. Kaynak ilerlediyse üç yönlü karşılaştır. Çakışmada dur ve mevcut çalışmayı koru.
-- [ ] **6.3** Önce farkı ve özellikle proje dosyaları, paketler, betikler, CI ve MSBuild değişikliklerini incele. İnceleme öncesi dış kodu çalıştırma. Otomatik merge ve doğrudan `--writeback` kullanma.
+[Git çalışma ağacı ve çakışma testleri](../tests/CodeBleach.IntegrationTests/PilotImportTests.cs) · Tam içerik eşleşmesinde taşıma saptanır. Düzenlenmiş taşımalar ekleme ve silme olarak değerlendirilir. Sentetik adres içeren dosya değişikliği engellenir.
+
+- [x] **6.1** `import --dry-run` ile dış ağacı yereldeki ilk maskeli kopyayla karşılaştır. Dışarıdan gelen manifest, Git hook, betik veya derleme komutuna güvenme.
+  - [x] **6.1.1** Değişen ve yeni dosyaların tamamında adları ve yolları geri çevir. Hiç takma ad içermeyen değişiklikleri de taşı.
+  - [x] **6.1.2** Silme ve yeniden adlandırmayı ayrı göster. Açık yerel onay yoksa engelle. Belirsiz taşıma veya bilinmeyen takma adları otomatik çözme.
+  - [x] **6.1.3** Yeni dosyalarda T02 sınırlarını tekrar uygula. Korunan ayar ve sentetik veri değişikliklerini ayrı incelemeye çıkar.
+- [x] **6.2** Yalnızca dış değişikliklerin farkını başlangıç commit’i üzerinden ayrı bir Git worktree ve inceleme dalına uygula. Kaynak ilerlediyse üç yönlü karşılaştır. Çakışmada dur ve mevcut çalışmayı koru.
+- [x] **6.3** Önce farkı ve özellikle proje dosyaları, paketler, betikler, CI ve MSBuild değişikliklerini incele. İnceleme öncesi dış kodu çalıştırma. Otomatik merge ve doğrudan `--writeback` kullanma.
 
 **Kabul** — Bir sınıf ve Razor bileşeni ekleyen, bir metodu değiştiren örnek geri alınır. Kurum içindeki eş zamanlı değişiklik kaybolmaz. Silme ve çakışma sessizce uygulanmaz.
 

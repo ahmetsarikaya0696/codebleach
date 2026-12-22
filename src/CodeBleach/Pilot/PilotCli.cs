@@ -35,6 +35,7 @@ public static class PilotCli
                 Console.WriteLine("Review free text and dynamic destinations locally.");
                 return status;
             }
+            if (args[0] == "import") return Import.Execute(args,source,rules,stop.Token);
             return Transfer.Execute(args,source,rules,stop.Token);
         }
         catch (OperationCanceledException) { return 130; }

@@ -4,7 +4,9 @@ namespace CodeBleach.Pilot;
 
 public static class ProcessRunner
 {
-    public static string Run(string dir, string exe, params string[] args)
+    public static string Run(string dir, string exe, params string[] args) => System.Text.Encoding.UTF8.GetString(Bytes(dir,exe,args)).TrimEnd();
+
+    public static byte[] Bytes(string dir, string exe, params string[] args)
     {
         var info = new ProcessStartInfo(exe)
         {
@@ -15,7 +17,8 @@ public static class ProcessRunner
         foreach (var key in info.Environment.Keys.Where(k => k.StartsWith("GIT_", StringComparison.OrdinalIgnoreCase)).ToList())
             info.Environment.Remove(key);
         using var process = Process.Start(info)!;
-        var output = process.StandardOutput.ReadToEndAsync();
+        using var buffer = new MemoryStream();
+        var output = process.StandardOutput.BaseStream.CopyToAsync(buffer);
         var error = process.StandardError.BaseStream.CopyToAsync(Stream.Null);
         if (!process.WaitForExit(120000))
         {
@@ -24,7 +27,8 @@ public static class ProcessRunner
         }
         error.GetAwaiter().GetResult();
         if (process.ExitCode != 0) throw new InvalidDataException();
-        return output.GetAwaiter().GetResult().TrimEnd();
+        output.GetAwaiter().GetResult();
+        return buffer.ToArray();
     }
 
     public static string Git(string dir, params string[] args) => Run(dir, "git",

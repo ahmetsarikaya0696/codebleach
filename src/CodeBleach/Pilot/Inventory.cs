@@ -18,6 +18,13 @@ public static class Inventory
     static readonly UTF8Encoding Strict = new(false, true);
     static readonly StringComparer IgnoreCase = StringComparer.OrdinalIgnoreCase;
 
+    public static void CheckImportPath(string path)
+    {
+        if (!TextTypes.Contains(Path.GetExtension(path)) || path.Split('/').Any(part => Omit.Contains(part) ||
+            Omit.Contains(Path.GetExtension(part)) || part.StartsWith(".env",StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidDataException();
+    }
+
     public static string Root(string path)
     {
         var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
