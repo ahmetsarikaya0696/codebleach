@@ -46,6 +46,14 @@ public static class Scanner
         \b(?:fetch|HttpClient|BaseAddress|Refit|Route|HttpGet|HttpPost|GetAsync|PostAsync|href|src|ActionLink|MapGet|MapPost|FROM|JOIN)\b|@page\b|//|<!--|/\*|\$"
         """);
 
+    // Limit exceptions to declarations. Literal values still go through the normal address check.
+    static readonly Regex UsingNamespace = new(
+        @"^(\s*(?:global\s+)?@?using\s+(?:static\s+)?(?:\w+\s*=\s*)?(?:global::)?)(?:System\.(?:Net|IO)|Microsoft\.AspNetCore\.App|CbAlias\d+\.App)(?=\.|;|\s|$)",
+        RegexOptions.CultureInvariant,TimeSpan.FromSeconds(1));
+    static readonly Regex FrameworkIdentity = new(
+        """(<(?:FrameworkReference|PackageReference|PackageVersion|Reference)\b[^<>]*?\b(?:Include|Update)\s*=\s*["'])(?:Microsoft\.AspNetCore\.App|System\.(?:Net|IO))(?=["'.])""",
+        RegexOptions.CultureInvariant,TimeSpan.FromSeconds(1));
+
     // Decode JSON escapes before checking both property names and string values.
     // Count source lines using UTF-8 offsets without exposing the decoded text.
     static List<(string Text,int Line)> EscapedJson(string text)
@@ -76,7 +84,7 @@ public static class Scanner
             yield return new(number, 0, file.Decision, file.Decision == "excluded" ? "info" : "block");
             yield break;
         }
-        IEnumerable<Finding> Inspect(string raw, int line)
+        IEnumerable<Finding> Inspect(string raw, int line, bool sourceLine=false)
         {
             var text = raw;
             for (int pass=0;pass<3;pass++)
@@ -89,6 +97,18 @@ public static class Scanner
             if (Sensitive.IsMatch(text)) yield return new(number,line,"personal-or-secret","block");
             // A project suffix such as Product.App.csproj is not a network destination.
             var addressText = Regex.Replace(text, @"(?<=\w)\.App(?=\.csproj\b)", "_App");
+            if (sourceLine)
+            {
+                switch (Path.GetExtension(file.Path).ToLowerInvariant())
+                {
+                    case ".cs": case ".razor": case ".cshtml":
+                        addressText=UsingNamespace.Replace(addressText,"$1Framework");
+                        break;
+                    case ".csproj": case ".props": case ".targets":
+                        addressText=FrameworkIdentity.Replace(addressText,"$1Framework");
+                        break;
+                }
+            }
             if (Address.IsMatch(Regex.Replace(addressText, @"https?:\/\/[a-z0-9-]+\.invalid(?=[\/\s""']|$)", "local").Replace("Microsoft.NET.Test.Sdk", "TestSdk").Replace("Microsoft.NET.Sdk", "DotNetSdk"))) yield return new(number,line,"endpoint","block");
             if (Review.IsMatch(text)) yield return new(number,line,"context","review");
         }
@@ -97,7 +117,7 @@ public static class Scanner
         foreach (var line in file.Text.Split('\n'))
         {
             index++;
-            foreach (var f in Inspect(line,index)) yield return f;
+            foreach (var f in Inspect(line,index,true)) yield return f;
         }
         if (file.Path.EndsWith(".json",StringComparison.OrdinalIgnoreCase) && file.Text.Contains('\\'))
         {
