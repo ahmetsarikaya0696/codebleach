@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace CodeBleach.Pilot;
 
-public record Stamp(string Path, string Mask, string OriginalHash, string ExportHash, bool Bom, string Eol);
+public record Stamp(string Path, string Mask, string OriginalHash, string ExportHash, bool Bom, string Eol, bool Synthetic = false);
 public record Ledger(int Version, string Source, string Commit, string RulesHash,
     Dictionary<string,string> Map, Stamp[] Files, string[] Exclusions)
 {

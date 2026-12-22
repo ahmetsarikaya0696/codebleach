@@ -2,7 +2,11 @@ using System.Text.Json;
 
 namespace CodeBleach.Pilot;
 
-public record Rules(string[] Names, Dictionary<string,string> Targets);
+public record Rules(string[] Names, Dictionary<string,string> Targets)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? Images { get; init; }
+}
 
 public static class PilotCli
 {

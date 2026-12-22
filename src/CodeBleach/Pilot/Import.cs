@@ -32,7 +32,7 @@ public static class Import
     public static List<Change> Plan(Ledger book, Rules rules, string output, string state, CancellationToken ct)
     {
         Inventory.Separate(book.Source,output,state);
-        var files = Inventory.Read(output,ct);
+        var files = StandIns.Read(output,book,ct);
         var map = new Mask(book.Map);
         var stamps = book.Files.ToDictionary(f => f.Mask);
         var changes = new List<Change>();
@@ -40,6 +40,12 @@ public static class Import
         foreach (var file in files)
         {
             ct.ThrowIfCancellationRequested();
+            if (stamps.TryGetValue(file.Path,out var locked) && locked.Synthetic)
+            {
+                if (!paths.Add(locked.Path)) throw new InvalidDataException();
+                stamps.Remove(file.Path);
+                continue;
+            }
             if (file.Decision != "text") throw new InvalidDataException();
             string path = map.Decode(file.Path);
             Inventory.CheckImportPath(path);

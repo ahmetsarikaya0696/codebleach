@@ -4,15 +4,15 @@ public static class Transfer
 {
     public static void Check(string directory, Ledger ledger, Rules rules, CancellationToken ct)
     {
-        var actual = Inventory.Read(directory,ct);
+        var actual = StandIns.Read(directory,ledger,ct);
         var expected = ledger.Files.ToDictionary(f => f.Mask);
         if (actual.Count != expected.Count) throw new InvalidDataException();
         foreach (var item in actual)
         {
             ct.ThrowIfCancellationRequested();
-            if (item.Decision != "text" || !expected.TryGetValue(item.Path, out var stamp) ||
+            if (item.Decision is not ("text" or "image") || !expected.TryGetValue(item.Path, out var stamp) ||
                 stamp.ExportHash != Ledger.Hash(item.Bytes) ||
-                Scanner.Scan(item,0,[..rules.Names,..rules.Targets.Keys]).Any(f => f.Severity == "block"))
+                Scanner.Scan(item with { Decision = "text" },0,[..rules.Names,..rules.Targets.Keys]).Any(f => f.Severity == "block"))
                 throw new InvalidDataException();
         }
     }
