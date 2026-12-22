@@ -84,6 +84,23 @@ public static class SolutionExport
             var rules=input with { Names=names.Order(StringComparer.Ordinal).ToArray() };
             step="input inventory";
             var files=graph.Read(ct).Where(i=>i.Decision!="excluded" || rules.Images?.Contains(i.Path)==true).ToList();
+            // Never propagate deployment settings or local launch profiles by default.
+            // An explicit per-file stub can preserve a reviewed application contract.
+            var stubs=new Dictionary<string,string>(input.Stubs ?? new(),StringComparer.Ordinal);
+            int replaced=0;
+            foreach (var file in files.Where(i=>i.Decision=="text"))
+            {
+                var name=Path.GetFileName(file.Path);
+                if (Regex.IsMatch(name,@"^appsettings(?:\..+)?\.json$",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant))
+                {
+                    if (stubs.TryAdd(file.Path,"{}")) replaced++;
+                }
+                else if (name.Equals("launchSettings.json",StringComparison.OrdinalIgnoreCase))
+                {
+                    if (stubs.TryAdd(file.Path,"""{"profiles":{}}""")) replaced++;
+                }
+            }
+            rules=rules with { Stubs=stubs };
             for (int i=0;i<files.Count;i++)
             {
                 var file=files[i];
@@ -93,6 +110,7 @@ public static class SolutionExport
                 var settings=document.Descendants().Where(e=>e.Parent?.Name.LocalName=="PropertyGroup" &&
                     e.Name.LocalName is "Authors" or "Company" or "Copyright" or "RepositoryUrl" or
                     "PackageProjectUrl" or "RepositoryCommit" or "RepositoryBranch" or "PackageReleaseNotes" or
+                    "UserSecretsId" or "Product" or "Description" or "PackageTags" or "PackageIconUrl" or
                     "PackageOutputPath" or "RestoreSources" or
                     "RestoreAdditionalProjectSources" or "RestorePackagesPath" or "RestoreConfigFile" or "RestoreFallbackFolders").ToArray();
                 bool changed=false;
@@ -164,6 +182,7 @@ public static class SolutionExport
             finally { if (Directory.Exists(stageRoot)) Directory.Delete(stageRoot,true); }
             if (output==null) Console.WriteLine($"Output directory next to source root: {Path.GetFileName(destination)}");
             Console.WriteLine($"Local review copy: {graph.Projects.Count} projects, {masked.Length} source files, {packages.Selected.Count} local packages. Review before sharing.");
+            if (replaced>0) Console.WriteLine($"{replaced} settings files replaced with empty defaults. Supply reviewed Stubs for required values.");
             if (packages.PublicIds.Count>0) Console.WriteLine($"{packages.PublicIds.Count} nuget.org package IDs preserved.");
             return 0;
         }
