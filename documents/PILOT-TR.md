@@ -64,3 +64,7 @@ codebleach import SOURCE RULES STATE OUTPUT --approve DIGEST REVIEW
 - Stubs belirtilen metin dosyasının tamamını yerel test tanımıyla değiştirir. Yalnızca sentetik içerik yaz. Örnekteki kimlik sağlayıcısı yalnızca test içindir. Her sağlayıcının kendi uygulama sözleşmesini koruması gerekir. Gerçek uygulamadaki kimlik doğrulamayı kapatma.
 - NuGet.Config içindeki özel beslemeler temizlenir. Yerel paket önbelleğini ayrıca hazırla. Proje içindeki paket adresleri ve diğer ağ bağımlılıklarını da incele.
 - Kaynaklar ve yerel karşılıklar ayrı doğrulanır. Bu dosyaları dışarıda değiştirmek veya silmek içeri alma işlemini engeller.
+
+## Korumalı kayıt sürümü
+
+V2 kayıtları Windows kullanıcı profiline, kaynak köküne ve çıktı yoluna bağlıdır. Aday dizin görünür olmadan önce kayıt tekrar açılır ve geri dönüş doğrulanır. Eski pilot kayıtları yeni biçimde açılamaz. V1 ile düzenlenen bir çıktı varsa önce eski kurulumla ayrı bir inceleme ağacına al. Kaydı ve çıktıyı koru. Yeni sürümde temiz kaynak ve farklı bir hedef kullan.

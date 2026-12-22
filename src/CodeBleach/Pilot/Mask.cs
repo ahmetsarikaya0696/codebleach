@@ -114,7 +114,7 @@ public sealed class Mask
         }
         if (result.Count == 0 || result.Select(i => i.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count() != result.Count)
             throw new InvalidDataException();
-        return (new Ledger(1,source,commit,Ledger.RuleHash(rules),map,stamps.ToArray(),
+        return (new Ledger(Ledger.CurrentVersion,source,commit,Ledger.RuleHash(rules),map,stamps.ToArray(),
             files.Where(f => f.Decision == "excluded").Select(f => f.Path).ToArray()),result.ToArray());
     }
 }

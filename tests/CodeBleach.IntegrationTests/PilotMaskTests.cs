@@ -32,6 +32,11 @@ public partial class PilotTests
         }
         ledger.Save(State,Output);
         Assert.Equal("commit",Ledger.Load(State,Output,Source,Policy).Commit);
+        var other = Path.Combine(root,"other");
+        File.Copy(Ledger.FileName(State,Output),Ledger.FileName(State,other));
+        Assert.ThrowsAny<System.Security.Cryptography.CryptographicException>(()=>Ledger.Load(State,other,Source,Policy));
+        Assert.ThrowsAny<System.Security.Cryptography.CryptographicException>(()=>Ledger.Load(State,Output,other,Policy));
+        Assert.Throws<InvalidDataException>(()=>Ledger.Load(State,Output,Source,Policy with { Names=["changed"] }));
         File.WriteAllBytes(Ledger.FileName(State,Output),[1,2,3]);
         Assert.ThrowsAny<Exception>(() => Ledger.Load(State,Output,Source,Policy));
     }

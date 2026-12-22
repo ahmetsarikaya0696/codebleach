@@ -8,6 +8,13 @@ public record Stamp(string Path, string Mask, string OriginalHash, string Export
 public record Ledger(int Version, string Source, string Commit, string RulesHash,
     Dictionary<string,string> Map, Stamp[] Files, string[] Exclusions)
 {
+    public const int CurrentVersion = 2;
+
+
+    // Bind protected state to this checkout and this specific output, not just the Windows account.
+    static byte[] Context(string source, string output) =>
+        JsonSerializer.SerializeToUtf8Bytes(new { CurrentVersion, Source=Inventory.Root(source), Output=Inventory.Root(output) });
+
     public static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
     public static string RuleHash(Rules rules) => Hash(JsonSerializer.SerializeToUtf8Bytes(rules));
 
@@ -18,12 +25,16 @@ public record Ledger(int Version, string Source, string Commit, string RulesHash
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         var bytes = ProtectedData.Protect(JsonSerializer.SerializeToUtf8Bytes(this),
-            Encoding.UTF8.GetBytes(Source), DataProtectionScope.CurrentUser);
+            Context(Source,output), DataProtectionScope.CurrentUser);
         var path = FileName(state, output);
         var temp = Path.Combine(state, Path.GetRandomFileName());
         try
         {
-            using (var stream = File.Open(temp, FileMode.CreateNew)) stream.Write(bytes);
+            using (var stream = File.Open(temp, FileMode.CreateNew))
+            {
+                stream.Write(bytes);
+                stream.Flush(flushToDisk: true);
+            }
             File.Move(temp, path, false);
         }
         finally { File.Delete(temp); }
@@ -33,9 +44,9 @@ public record Ledger(int Version, string Source, string Commit, string RulesHash
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         var data = ProtectedData.Unprotect(File.ReadAllBytes(FileName(state,output)),
-            Encoding.UTF8.GetBytes(source), DataProtectionScope.CurrentUser);
+            Context(source,output), DataProtectionScope.CurrentUser);
         var ledger = JsonSerializer.Deserialize<Ledger>(data)!;
-        if (ledger.Version != 1 || ledger.Source != source || ledger.RulesHash != RuleHash(rules))
+        if (ledger.Version != CurrentVersion || ledger.Source != source || ledger.RulesHash != RuleHash(rules))
             throw new InvalidDataException();
         return ledger;
     }

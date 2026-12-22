@@ -18,7 +18,7 @@ public static class RoundTrip
     public static void Verify(Ledger book,string output,Rules rules,CancellationToken ct)
     {
         Inventory.Separate(book.Source,output);
-        if (book.Version != 1 || book.RulesHash != Ledger.RuleHash(rules) ||
+        if (book.Version != Ledger.CurrentVersion || book.RulesHash != Ledger.RuleHash(rules) ||
             ProcessRunner.CleanHead(book.Source)!=book.Commit) throw new InvalidDataException();
         var before = Exclusions(book);
         Transfer.Check(output,book,rules,ct);
