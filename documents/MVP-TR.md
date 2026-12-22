@@ -54,8 +54,10 @@ A ve B tek başına dış paylaşıma hazır sürüm sayılmaz. Önce küçük b
 
 ## T04 · Tutarlı dönüşüm ve özel kayıtlar
 
-- [ ] **4.1** Her proje için sabit ve tersine çevrilebilir bir ad sözlüğü oluştur. Aynı girdiye aynı karşılığı ver. Mevcut içerikle çakışan, belirsiz veya birbirini tekrar dönüştüren eşleşmeleri reddet.
-- [ ] **4.2** Yalnızca hedeflenen adları değiştir. C# sembolleri, namespace, Razor bileşenleri, view yolları, proje referansları, klasörler ve dosya adları birlikte güncellensin. Genel iş mantığını ve ilgisiz yorumları koru.
+[Dönüşüm ve kasa testleri](../tests/CodeBleach.IntegrationTests/PilotMaskTests.cs) · Tam yazım eşleşir. Diğer yazımlar denetimde engellenir. Özel servis ve kimlik sağlayıcıları uygulama bazında yerel karşılık gerektirir. DPAPI olumlu senaryosu Windows bekliyor.
+
+- [x] **4.1** Her proje için sabit ve tersine çevrilebilir bir ad sözlüğü oluştur. Aynı girdiye aynı karşılığı ver. Mevcut içerikle çakışan, belirsiz veya birbirini tekrar dönüştüren eşleşmeleri reddet.
+- [x] **4.2** Yalnızca hedeflenen adları değiştir. C# sembolleri, namespace, Razor bileşenleri, view yolları, proje referansları, klasörler ve dosya adları birlikte güncellensin. Genel iş mantığını ve ilgisiz yorumları koru.
 - [ ] **4.3** Adresleri sentetik hedeflere yönlendir. Route parametreleri ve istemci/sunucu eşleşmeleri korunsun. Gerçek kimlik doğrulama, özel paket kaynakları ve dış servisler için yerel test karşılıkları kullan.
 - [ ] **4.4** Parolaları ve gerçek kişisel verileri ters sözlüğe alma. Sabit gerçek sırları önce güvenli yerel ayarlara taşı veya dosyayı dışla. Sentetik alanlar değişirse otomatik geri yazmayı engelle.
 - [ ] **4.5** Kaynak commit’i, dosya özetleri, kodlama, BOM, satır sonları, kural sürümü ve ad eşleştirmelerini dış dizinde Windows kullanıcı hesabına bağlı DPAPI ile koru. Eksik, bozuk veya yanlış projeye ait kayıtla işlemi durdur.
