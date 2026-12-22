@@ -1,0 +1,83 @@
+using System.Net;
+using System.Text;
+using System.Text.RegularExpressions;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace CodeBleach.Pilot;
+
+public record Finding(int File, int Line, string Rule, string Severity);
+
+public static class Scanner
+{
+    public static string Fold(string text) => new string(text.Replace('ı','i').Replace('İ','I')
+        .Normalize(NormalizationForm.FormD).Where(c => char.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark).ToArray()).ToUpperInvariant();
+
+    public static bool Boundary(string text, int i, int length) =>
+        length > 3 || ((i == 0 || !char.IsLetterOrDigit(text[i-1]) ||
+            char.IsLower(text[i-1]) && char.IsUpper(text[i])) &&
+            (i+length == text.Length || !char.IsLetterOrDigit(text[i+length]) ||
+             char.IsUpper(text[i+length]) && i+length+1 < text.Length && char.IsLower(text[i+length+1])));
+
+    static bool ContainsName(string text, string name)
+    {
+        string folded = Fold(text), needle = Fold(name);
+        if (needle.Length == 0) throw new InvalidDataException();
+        for (int i = folded.IndexOf(needle, StringComparison.Ordinal); i >= 0;
+             i = folded.IndexOf(needle, i + 1, StringComparison.Ordinal))
+            if (Boundary(text, i, needle.Length)) return true;
+        return false;
+    }
+
+    static Regex Pattern(string pattern) => new(pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+        TimeSpan.FromSeconds(1));
+    static readonly Regex Sensitive = Pattern("""
+        \b(?:\d{11}|TR(?:\s*\d){24})\b|(?:\+?90[\s-]?)?0?5\d\d(?:[ -]?\d){7}\b|[\w.+-]+@[\w.-]+\.\w+|(?:ad\s*soyad|full.?name|password|pwd|secret|api.?key|access.?token|token|connectionstrings?|data source|server)\b["']?\s*[:=]|bearer\s+\S+|-----BEGIN .*PRIVATE KEY|eyJ[\w-]+\.[\w-]+\.
+        """);
+    static readonly Regex Address = Pattern("""
+        (?:https?|ftp|wss?)://|\\\\[^\\]|[a-z]:[\\/]|(?:\d{1,3}\.){3}\d{1,3}|:\d{2,5}\b|(?:[\w-]+\.)+(?:com|net|org|tr|io|dev|local|internal|test|gov|edu|corp|lan|cloud|app|co|biz|info)\b|(?:^|[\s"=])/(?:home|users|var|opt)/
+        """);
+    static readonly Regex Review = Pattern("""
+        \b(?:fetch|HttpClient|BaseAddress|Refit|Route|HttpGet|HttpPost|GetAsync|PostAsync|href|src|ActionLink|MapGet|MapPost|FROM|JOIN)\b|@page\b|//|<!--|/\*|\$"
+        """);
+
+    public static IEnumerable<Finding> Scan(Item file, int number, string[] names)
+    {
+        if (file.Decision != "text")
+        {
+            yield return new(number, 0, file.Decision, file.Decision == "excluded" ? "info" : "block");
+            yield break;
+        }
+        IEnumerable<Finding> Inspect(string raw, int line)
+        {
+            var text = WebUtility.HtmlDecode(Uri.UnescapeDataString(raw));
+            if (names.Any(n => ContainsName(text,n))) yield return new(number,line,"dictionary","block");
+            if (Sensitive.IsMatch(text)) yield return new(number,line,"personal-or-secret","block");
+            if (Address.IsMatch(text.Replace("Microsoft.NET.Test.Sdk", "TestSdk").Replace("Microsoft.NET.Sdk", "DotNetSdk"))) yield return new(number,line,"endpoint","block");
+            if (Review.IsMatch(text)) yield return new(number,line,"context","review");
+        }
+        foreach (var f in Inspect(file.Path,0)) yield return f;
+        int index = 0;
+        foreach (var line in file.Text.Split('\n'))
+        {
+            index++;
+            foreach (var f in Inspect(line,index)) yield return f;
+        }
+        if (!file.Path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)) yield break;
+        var tree = CSharpSyntaxTree.ParseText(file.Text);
+        var model = CSharpCompilation.Create("Local", [tree],
+            [MetadataReference.CreateFromFile(typeof(string).Assembly.Location)]).GetSemanticModel(tree);
+        foreach (var node in tree.GetRoot().DescendantNodes().OfType<ExpressionSyntax>())
+        {
+            if (node is not (LiteralExpressionSyntax or BinaryExpressionSyntax or InterpolatedStringExpressionSyntax)) continue;
+            int line = node.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+            if (model.GetConstantValue(node).Value is string value)
+            {
+                foreach (var f in Inspect(value,line)) yield return f;
+            }
+            else if (node is InterpolatedStringExpressionSyntax || node.IsKind(SyntaxKind.AddExpression))
+                yield return new(number,line,"dynamic","review");
+        }
+    }
+}
