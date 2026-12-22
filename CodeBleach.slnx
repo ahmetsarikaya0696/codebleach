@@ -8,6 +8,7 @@
     <Project Path="src/CodeBleach.Processors.JavaScript/CodeBleach.Processors.JavaScript.csproj" />
     <Project Path="src/CodeBleach.Processors.Cobol/CodeBleach.Processors.Cobol.csproj" />
     <Project Path="src/CodeBleach.Processors.Jcl/CodeBleach.Processors.Jcl.csproj" />
+    <Project Path="src/CodeBleach.Processors.MainframeUtility/CodeBleach.Processors.MainframeUtility.csproj" />
     <Project Path="src/CodeBleach.Processors.VbScript/CodeBleach.Processors.VbScript.csproj" />
     <Project Path="src/CodeBleach.Processors.OracleSql/CodeBleach.Processors.OracleSql.csproj" />
     <Project Path="src/CodeBleach.Processors.FSharp/CodeBleach.Processors.FSharp.fsproj" />
