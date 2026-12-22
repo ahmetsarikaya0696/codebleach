@@ -1,0 +1,10 @@
+{
+  "Names": ["OrnekKent", "ÖrnekKent", "OK"],
+  "Targets": { "ornekkent.test": "node.invalid" },
+  "Images": ["Web/wwwroot/logo.png"],
+  "Stubs": {
+    "Web/Identity.cs": "using System.Security.Claims; public sealed class Identity { public ClaimsPrincipal Current() => new(new ClaimsIdentity(new[] { new Claim(ClaimTypes.Name, \"Pilot\") }, \"LocalFixture\")); }",
+    "Web/Service.cs": "public sealed class Service { public Task<int> FetchAsync(int id) => Task.FromResult(id + 1); }",
+    "Web/appsettings.json": "{}"
+  }
+}

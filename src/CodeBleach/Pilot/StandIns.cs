@@ -14,6 +14,11 @@ internal static class StandIns
         _ => throw new InvalidDataException()
     });
 
+    public const string OfflineConfig = "<configuration><packageSources><clear /></packageSources></configuration>";
+
+    public static bool IsNuGet(string path) =>
+        string.Equals(Path.GetFileName(path),"NuGet.Config",StringComparison.OrdinalIgnoreCase);
+
     public static List<Item> Read(string root, Ledger book, CancellationToken ct)
     {
         var files = Inventory.Read(root, ct);
@@ -25,13 +30,14 @@ internal static class StandIns
             if (file.Decision == "excluded")
             {
                 var path = Inventory.Resolve(root, file.Path);
-                var expected = Image(file.Path);
+                bool config = IsNuGet(file.Path);
+                var expected = config ? System.Text.Encoding.UTF8.GetBytes(OfflineConfig) : Image(file.Path);
                 using var input = File.OpenRead(path);
                 if (input.Length != expected.Length) throw new InvalidDataException();
                 var actual = new byte[expected.Length];
                 input.ReadExactly(actual);
                 if (!actual.SequenceEqual(expected)) throw new InvalidDataException();
-                files[i] = file with { Decision = "image" };
+                files[i] = config ? new Item(file.Path,"text",OfflineConfig) : file with { Decision = "image" };
             }
             if (Ledger.Hash(files[i].Bytes) != stamp.ExportHash) throw new InvalidDataException();
         }
