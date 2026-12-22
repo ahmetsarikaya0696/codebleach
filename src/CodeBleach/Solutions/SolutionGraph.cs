@@ -17,6 +17,7 @@ public sealed class SolutionGraph
     readonly List<(string Id,string? Version)> requests = [];
     public string Root { get; }
     public string Entry { get; }
+    public bool MissingFeed { get; private set; }
     public HashSet<string> Feeds { get; } = new(IgnoreCase);
     public HashSet<string> Prefixes { get; } = new(IgnoreCase);
     public IReadOnlyCollection<string> Projects => projects;
@@ -118,6 +119,7 @@ public sealed class SolutionGraph
         if (value.StartsWith("file:",StringComparison.OrdinalIgnoreCase)) value=new Uri(value).LocalPath;
         string path=Path.GetFullPath(value.Replace('\\','/'),dir);
         if (Directory.Exists(path)) Feeds.Add(Inventory.Root(path));
+        else MissingFeed=true;
     }
 
     void Evaluate(string file,string project,Dictionary<string,string> props)

@@ -63,7 +63,9 @@ public static class Scanner
             }
             if (names.Any(n => ContainsName(text,n))) yield return new(number,line,"dictionary","block");
             if (Sensitive.IsMatch(text)) yield return new(number,line,"personal-or-secret","block");
-            if (Address.IsMatch(Regex.Replace(text, @"https?:\/\/[a-z0-9-]+\.invalid(?=[\/\s""']|$)", "local").Replace("Microsoft.NET.Test.Sdk", "TestSdk").Replace("Microsoft.NET.Sdk", "DotNetSdk"))) yield return new(number,line,"endpoint","block");
+            // A project suffix such as Product.App.csproj is not a network destination.
+            var addressText = Regex.Replace(text, @"(?<=\w)\.App(?=\.csproj\b)", "_App");
+            if (Address.IsMatch(Regex.Replace(addressText, @"https?:\/\/[a-z0-9-]+\.invalid(?=[\/\s""']|$)", "local").Replace("Microsoft.NET.Test.Sdk", "TestSdk").Replace("Microsoft.NET.Sdk", "DotNetSdk"))) yield return new(number,line,"endpoint","block");
             if (Review.IsMatch(text)) yield return new(number,line,"context","review");
         }
         foreach (var f in Inspect(file.Path,0)) yield return f;

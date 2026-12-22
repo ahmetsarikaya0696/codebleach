@@ -1,0 +1,167 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
+using CodeBleach.Pilot;
+
+namespace CodeBleach.Solutions;
+
+public static class SolutionExport
+{
+    const string Usage="codebleach <solution.slnx> [-o <new-directory>] [--rules <json>] [--root <source-root>] [--feed <local-directory>] [--gitleaks <executable>]";
+    static readonly HashSet<string> FrameworkNames=new(StringComparer.OrdinalIgnoreCase)
+        {"System","Microsoft","App","Client","Web","Api","Server","Shared","Tests","Solution","Core","Common","Library","Test","Services","Domain","Data","Program","Application","Infrastructure","Blazor","Model","Models","Service","Project","Sample"};
+
+    public static int Run(string[] args)
+    {
+        if (args is ["--help"] or ["-h"]) { Console.WriteLine(Usage); return 0; }
+        if (args.Length<1 || args.Length%2!=1) { Console.Error.WriteLine(Usage); return 2; }
+        string? output=null,root=null,rulesPath=null;
+        string? scanner=Environment.GetEnvironmentVariable("CODEBLEACH_GITLEAKS");
+        var feeds=new List<string>();
+        for (int i=1;i<args.Length;i+=2)
+        {
+            switch (args[i])
+            {
+                case "-o" or "--output": output=args[i+1]; break;
+                case "--root": root=args[i+1]; break;
+                case "--rules": rulesPath=args[i+1]; break;
+                case "--feed": feeds.Add(args[i+1]); break;
+                case "--gitleaks": scanner=args[i+1]; break;
+                default: Console.Error.WriteLine(Usage); return 2;
+            }
+        }
+        using var stop=new CancellationTokenSource();
+        void Cancel(object? sender,ConsoleCancelEventArgs e) { e.Cancel=true; stop.Cancel(); }
+        Console.CancelKeyPress+=Cancel;
+        string step="paths";
+        try
+        {
+            var ct=stop.Token;
+            var sourceRoot=Inventory.Root(root ?? Path.GetDirectoryName(Path.GetFullPath(args[0]))!);
+            string destination=Inventory.Root(output ?? Path.Combine(Path.GetDirectoryName(sourceRoot)!,
+                "CodeBleach-"+Guid.NewGuid().ToString("N")[..12]));
+            string parent=Path.GetDirectoryName(destination)!;
+            if (Directory.Exists(destination) || !Directory.Exists(parent)) throw new IOException();
+            if (string.IsNullOrWhiteSpace(scanner))
+            {
+                scanner=(Environment.GetEnvironmentVariable("PATH")??"").Split(Path.PathSeparator)
+                    .Where(Path.IsPathFullyQualified)
+                    .Select(dir=>Path.GetFullPath(Path.Combine(dir,OperatingSystem.IsWindows()?"gitleaks.exe":"gitleaks")))
+                    .FirstOrDefault(path=>File.Exists(path) && !path.StartsWith(sourceRoot+Path.DirectorySeparatorChar,
+                        StringComparison.OrdinalIgnoreCase));
+            }
+            if (scanner==null || !Path.IsPathFullyQualified(scanner) || !File.Exists(scanner))
+            {
+                Console.Error.WriteLine("Set CODEBLEACH_GITLEAKS or pass --gitleaks with an absolute executable path.");
+                return 2;
+            }
+            step="solution references";
+            var graph=new SolutionGraph(args[0],root);
+            Inventory.Separate(graph.Root,destination);
+            foreach (var feed in feeds)
+            {
+                if (!Directory.Exists(feed)) throw new DirectoryNotFoundException();
+                graph.Feeds.Add(Inventory.Root(feed));
+            }
+            step="NuGet resolution";
+            var packages=new LocalPackages(graph,ct);
+            if (packages.External.Count>0 && graph.Feeds.Count==0 && graph.MissingFeed)
+                throw new InvalidDataException();
+            foreach (var feed in graph.Feeds) Inventory.Separate(feed,destination);
+            step="rules";
+            if (rulesPath!=null && Path.GetFullPath(rulesPath).StartsWith(graph.Root+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException();
+            var input=rulesPath==null ? new Rules([],new()) :
+                JsonSerializer.Deserialize<Rules>(File.ReadAllText(rulesPath),new JsonSerializerOptions
+                {
+                    UnmappedMemberHandling=System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow,
+                    AllowDuplicateProperties=false
+                })!;
+            var names=new HashSet<string>(input.Names,StringComparer.Ordinal);
+            foreach (var value in graph.Prefixes.Concat(graph.Projects.Select(f=>Path.GetFileNameWithoutExtension(f).Split('.')[0]))
+                .Concat(packages.Selected.Select(p=>p.Id.Split('.')[0])))
+                if (!FrameworkNames.Contains(value) && Regex.IsMatch(value,@"^\p{L}[\p{L}\p{N}_-]+$")) names.Add(value);
+            foreach (var pkg in packages.Selected)
+                if (!names.Any(n=>pkg.Id.Contains(n,StringComparison.Ordinal))) names.Add(pkg.Id);
+            if (names.Count==0) names.Add(Path.GetFileNameWithoutExtension(graph.Entry));
+            var rules=input with { Names=names.Order(StringComparer.Ordinal).ToArray() };
+            step="input inventory";
+            var files=graph.Read(ct).Where(i=>i.Decision!="excluded" || rules.Images?.Contains(i.Path)==true).ToList();
+            for (int i=0;i<files.Count;i++)
+            {
+                var file=files[i];
+                if (file.Decision!="text" || !Regex.IsMatch(file.Path,@"\.(csproj|props|targets)$",RegexOptions.IgnoreCase)) continue;
+                using var stream=new MemoryStream(file.Bytes);
+                var document=SolutionGraph.Xml(stream);
+                var settings=document.Descendants().Where(e=>e.Parent?.Name.LocalName=="PropertyGroup" &&
+                    e.Name.LocalName is "Authors" or "Company" or "Copyright" or "RepositoryUrl" or
+                    "PackageProjectUrl" or "RepositoryCommit" or "RepositoryBranch" or "PackageReleaseNotes" or
+                    "PackageOutputPath" or "RestoreSources" or
+                    "RestoreAdditionalProjectSources" or "RestorePackagesPath" or "RestoreConfigFile" or "RestoreFallbackFolders").ToArray();
+                bool changed=false;
+                foreach (var reference in document.Descendants().Where(e=>e.Name.LocalName is "PackageReference" or "PackageVersion"))
+                {
+                    if (reference.Attribute("Include") is not { } id) continue;
+                    var localId=packages.Selected.FirstOrDefault(p=>p.Id.Equals(id.Value,StringComparison.OrdinalIgnoreCase))?.Id;
+                    if (localId==null || localId==id.Value) continue;
+                    id.Value=localId;
+                    changed=true;
+                }
+                if (settings.Length==0 && !changed) continue;
+                settings.Remove();
+                files[i]=file with {Text=document.ToString(SaveOptions.DisableFormatting)};
+            }
+            step="source masking";
+            var (book,masked)=Mask.Prepare(graph.Root,"local-copy",rules,files,ct);
+            var mask=new Mask(book.Map);
+            if (packages.External.Any(id=>mask.Encode(id)!=id)) throw new InvalidDataException();
+            string stageRoot=Path.Combine(parent,".cb-"+Guid.NewGuid().ToString("N"));
+            Inventory.Separate(graph.Root,stageRoot,destination);
+            try
+            {
+                Inventory.Stage(graph.Root,stageRoot,destination,masked,stage=>
+                {
+                    step="source audit";
+                    Transfer.Check(stage,book,rules,ct);
+                    step="local package masking";
+                    var local=Path.Combine(stage,"_local");
+                    if (Directory.Exists(local)) throw new InvalidDataException();
+                    Directory.CreateDirectory(local);
+                    var hashes=new Dictionary<string,string>();
+                    foreach (var pkg in packages.Selected)
+                    {
+                        var path=ManagedPackage.Write(pkg,local,mask,rules,ct);
+                        var rebuilt=LocalPackage.Open(path);
+                        if (rebuilt.Id!=mask.Encode(pkg.Id) || rebuilt.Version!=pkg.Version ||
+                            !rebuilt.Children().SequenceEqual(pkg.Children().Select(c=>(mask.Encode(c.Id),c.Range))))
+                            throw new InvalidDataException();
+                        hashes.Add(path,Ledger.Hash(File.ReadAllBytes(path)));
+                    }
+                    string config=Path.Combine(stage,"NuGet.Config");
+                    File.WriteAllText(config,"""<configuration><packageSources><clear/><add key="AnonymousLocal" value="./_local"/></packageSources></configuration>""");
+                    hashes.Add(config,Ledger.Hash(File.ReadAllBytes(config)));
+                    foreach (var item in masked) hashes.Add(Inventory.Resolve(stage,item.Path),Ledger.Hash(item.Bytes));
+                    step="final audit";
+                    ProcessRunner.Run(stageRoot,scanner,"dir","--redact","--no-banner","--exit-code","1",stage);
+                    var disk=Directory.GetFiles(stage,"*",SearchOption.AllDirectories);
+                    if (disk.Length!=hashes.Count || disk.Any(p=>!hashes.TryGetValue(p,out var hash) ||
+                        Ledger.Hash(File.ReadAllBytes(p))!=hash)) throw new InvalidDataException();
+                    var check=new SolutionGraph(Inventory.Resolve(stage,mask.Encode(graph.Entry)),stage);
+                    if (check.Projects.Count!=graph.Projects.Count) throw new InvalidDataException();
+                },ct);
+            }
+            finally { if (Directory.Exists(stageRoot)) Directory.Delete(stageRoot,true); }
+            if (output==null) Console.WriteLine($"Output directory next to source root: {Path.GetFileName(destination)}");
+            Console.WriteLine($"Local review copy: {graph.Projects.Count} projects, {masked.Length} source files, {packages.Selected.Count} local packages. Review before sharing.");
+            if (packages.External.Count>0) Console.WriteLine($"{packages.External.Count} non-local package IDs require a trusted cache or separate source.");
+            return 0;
+        }
+        catch (OperationCanceledException) { return 130; }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"Solution export stopped during {step} ({ex.GetType().Name}).");
+            return 1;
+        }
+        finally { Console.CancelKeyPress-=Cancel; }
+    }
+}

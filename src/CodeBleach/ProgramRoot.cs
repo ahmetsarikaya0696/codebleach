@@ -16,6 +16,9 @@ public static class ProgramRoot
     public static async Task<int> InvokeAsync(string[] args)
     {
         // If first arg looks like a path (not a subcommand or flag), default to "sanitize"
+        if (args.FirstOrDefault()=="solution") return Solutions.SolutionExport.Run(args[1..]);
+        if (args.FirstOrDefault()?.EndsWith(".slnx",StringComparison.OrdinalIgnoreCase)==true)
+            return Solutions.SolutionExport.Run(args);
         if (args.FirstOrDefault() is "scan" or "export" or "audit" or "import" or "roundtrip") return Pilot.PilotCli.Run(args);
         args = PreprocessArgs(args);
 
@@ -23,6 +26,7 @@ public static class ProgramRoot
             "CodeBleach — Industrial-grade code obfuscation for AI-safe sharing.\n\n" +
             "Local pilot: scan, export, audit, roundtrip, import. Use scan --help for syntax.\n\n" +
             "Quick Recipes:\n" +
+            "  codebleach Example.slnx -o ../review          Mask solution and local NuGet dependencies\n" +
             "  codebleach .                                 Obfuscate current directory (Level 2)\n" +
             "  codebleach sanitize ./src                    Obfuscate ./src directory\n" +
             "  codebleach sanitize ./src --scope database   Only obfuscate SQL/database code\n" +
