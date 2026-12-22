@@ -28,12 +28,14 @@ A ve B tek başına dış paylaşıma hazır sürüm sayılmaz. Önce küçük b
 
 ## T02 · Dosya seçimi ve yerel sınırlar
 
-- [ ] **2.1** Tek bir envanter üret. Her girdiyi işle, gerekçeli olarak hariç tut veya engelle. [SanitizeCommand](../src/CodeBleach/Commands/SanitizeCommand.cs) içindeki toplu kopyalamayı yeni akışta kullanma.
-  - [ ] **2.1.1** C#, Razor, cshtml, JS, CSS/SCSS, SQL, resx, JSON, XML, config, sln/slnx, csproj, props, targets ve belgeleri kapsa. İçerik türünü ve kodlamayı doğrula.
+[Envanter testleri](../tests/CodeBleach.IntegrationTests/PilotTests.cs) · UTF-8, dosya başına 4 MiB ve toplam 128 MiB. Görseller hariç tutulur. Gereken sentetik görseller ayrıca hazırlanmalıdır.
+
+- [x] **2.1** Tek bir envanter üret. Her girdiyi işle, gerekçeli olarak hariç tut veya engelle. [SanitizeCommand](../src/CodeBleach/Commands/SanitizeCommand.cs) içindeki toplu kopyalamayı yeni akışta kullanma.
+  - [x] **2.1.1** C#, Razor, cshtml, JS, CSS/SCSS, SQL, resx, JSON, XML, config, sln/slnx, csproj, props, targets ve belgeleri kapsa. İçerik türünü ve kodlamayı doğrula.
   - [ ] **2.1.2** Git/TFS metadatası, IDE ve derleme çıktıları, sertifikalar, .env dosyaları, özel kurallar, arşivler, veritabanları, loglar ve gerçek görselleri dışarıda bırak. Gereken görselleri sentetik olanlarla değiştir.
-  - [ ] **2.1.3** Bilinmeyen, okunamayan veya sınırı aşan dosyaları sessizce geçme. Açık bir karar gelene kadar çıktıyı engelle.
-- [ ] **2.2** Kaynak, özel durum dizini ve paylaşılabilir dizin birbirinin altında olamaz. Dolu hedef, kök dışı yol, symlink, junction ve Windows ad çakışmalarını yazmadan önce reddet.
-- [ ] **2.3** Yalnızca dönüşümden geçen dosyaları özel geçici alana yaz. İptal, erişim hatası veya disk dolması halinde paylaşıma hazır dizin oluşmasın.
+  - [x] **2.1.3** Bilinmeyen, okunamayan veya sınırı aşan dosyaları sessizce geçme. Açık bir karar gelene kadar çıktıyı engelle.
+- [x] **2.2** Kaynak, özel durum dizini ve paylaşılabilir dizin birbirinin altında olamaz. Dolu hedef, kök dışı yol, symlink, junction ve Windows ad çakışmalarını yazmadan önce reddet.
+- [x] **2.3** Yalnızca dönüşümden geçen dosyaları özel geçici alana yaz. İptal, erişim hatası veya disk dolması halinde paylaşıma hazır dizin oluşmasın.
 
 **Kabul** — Her dosya için tek karar vardır. Desteklenmeyen uzantıya yerleştirilmiş test işareti ve bağlantı ile erişilen dosya çıktıya giremez.
 
