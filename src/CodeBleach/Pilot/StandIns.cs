@@ -21,7 +21,7 @@ internal static class StandIns
 
     public static List<Item> Read(string root, Ledger book, CancellationToken ct)
     {
-        var files = Inventory.Read(root, ct);
+        var files = Inventory.Read(root, ct, rejectEmptyDirectories: true);
         var locked = book.Files.Where(f => f.Synthetic).ToDictionary(f => f.Mask);
         for (int i = 0; i < files.Count; i++)
         {

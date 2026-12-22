@@ -65,7 +65,7 @@ public static class Inventory
         return path;
     }
 
-    public static List<Item> Read(string root, CancellationToken ct = default)
+    public static List<Item> Read(string root, CancellationToken ct = default, bool rejectEmptyDirectories = false)
     {
         root = Root(root);
         var result = new List<Item>();
@@ -73,6 +73,8 @@ public static class Inventory
         void Visit(string dir)
         {
             var names = new HashSet<string>(IgnoreCase);
+            if (rejectEmptyDirectories && dir != root && !Directory.EnumerateFileSystemEntries(dir).Any())
+                throw new InvalidDataException();
             foreach (var entry in new DirectoryInfo(dir).EnumerateFileSystemInfos().OrderBy(e => e.Name, StringComparer.Ordinal))
             {
                 ct.ThrowIfCancellationRequested();

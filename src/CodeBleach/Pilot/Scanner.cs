@@ -32,6 +32,9 @@ public static class Scanner
 
     static Regex Pattern(string pattern) => new(pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
         TimeSpan.FromSeconds(1));
+    static readonly Lazy<MetadataReference> CoreLibrary = new(() =>
+        MetadataReference.CreateFromFile(typeof(string).Assembly.Location));
+
     static readonly Regex Sensitive = Pattern("""
         \b(?:\d{11}|TR(?:\s*\d){24})\b|(?:\+?90[\s-]?)?0?5\d\d(?:[ -]?\d){7}\b|[\w.+-]+@[\w.-]+\.\w+|(?:ad\s*soyad|full.?name|password|pwd|secret|api.?key|access.?token|token|connectionstrings?|data source|server)\b["']?\s*[:=]|bearer\s+\S+|-----BEGIN .*PRIVATE KEY|eyJ[\w-]+\.[\w-]+\.
         """);
@@ -51,7 +54,13 @@ public static class Scanner
         }
         IEnumerable<Finding> Inspect(string raw, int line)
         {
-            var text = WebUtility.HtmlDecode(Uri.UnescapeDataString(raw));
+            var text = raw;
+            for (int pass=0;pass<3;pass++)
+            {
+                var decoded = WebUtility.HtmlDecode(Uri.UnescapeDataString(text));
+                if (decoded == text) break;
+                text = decoded;
+            }
             if (names.Any(n => ContainsName(text,n))) yield return new(number,line,"dictionary","block");
             if (Sensitive.IsMatch(text)) yield return new(number,line,"personal-or-secret","block");
             if (Address.IsMatch(Regex.Replace(text, @"https?:\/\/[a-z0-9-]+\.invalid(?=[\/\s""']|$)", "local").Replace("Microsoft.NET.Test.Sdk", "TestSdk").Replace("Microsoft.NET.Sdk", "DotNetSdk"))) yield return new(number,line,"endpoint","block");
@@ -67,7 +76,7 @@ public static class Scanner
         if (!file.Path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)) yield break;
         var tree = CSharpSyntaxTree.ParseText(file.Text);
         var model = CSharpCompilation.Create("Local", [tree],
-            [MetadataReference.CreateFromFile(typeof(string).Assembly.Location)]).GetSemanticModel(tree);
+            [CoreLibrary.Value]).GetSemanticModel(tree);
         foreach (var node in tree.GetRoot().DescendantNodes().OfType<ExpressionSyntax>())
         {
             if (node is not (LiteralExpressionSyntax or BinaryExpressionSyntax or InterpolatedStringExpressionSyntax)) continue;
