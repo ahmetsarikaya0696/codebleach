@@ -1,5 +1,7 @@
 using System.IO.Compression;
+using System.Collections.Immutable;
 using System.Reflection.PortableExecutable;
+using Metadata = System.Reflection.Metadata;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
@@ -86,6 +88,74 @@ public static class ManagedPackage
             .Any(f=>f.Severity=="block")) throw new InvalidDataException();
     }
 
+    // Decode the actual emitted metadata. Do not construct attributes or load referenced DLLs.
+    // Enum arguments have no width in the blob, so never guess the layout of a foreign enum.
+    sealed class AttributeTypes(ModuleDefinition module) : Metadata.ICustomAttributeTypeProvider<string>
+    {
+        public string GetPrimitiveType(Metadata.PrimitiveTypeCode code)=>code.ToString();
+        public string GetSystemType()=>"System.Type";
+        public bool IsSystemType(string type)=>type==GetSystemType();
+        public string GetSZArrayType(string elementType)=>elementType+"[]";
+        public string GetTypeFromSerializedName(string name)=>name;
+
+        public string GetTypeFromDefinition(Metadata.MetadataReader reader,Metadata.TypeDefinitionHandle handle,byte kind)
+        {
+            var type=reader.GetTypeDefinition(handle);
+            return reader.GetString(type.Namespace)+"."+reader.GetString(type.Name);
+        }
+
+        public string GetTypeFromReference(Metadata.MetadataReader reader,Metadata.TypeReferenceHandle handle,byte kind)
+        {
+            var type=reader.GetTypeReference(handle);
+            if (type.ResolutionScope.Kind==Metadata.HandleKind.TypeReference)
+            {
+                var parent=reader.GetTypeReference((Metadata.TypeReferenceHandle)type.ResolutionScope);
+                return reader.GetString(parent.Namespace)+"."+reader.GetString(parent.Name)+"+"+reader.GetString(type.Name);
+            }
+            return reader.GetString(type.Namespace)+"."+reader.GetString(type.Name);
+        }
+
+        public Metadata.PrimitiveTypeCode GetUnderlyingEnumType(string type)
+        {
+            if (type is "System.Diagnostics.DebuggableAttribute+DebuggingModes" or "System.Diagnostics.DebuggerBrowsableState" or "System.AttributeTargets"
+                or "System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes")
+                return Metadata.PrimitiveTypeCode.Int32;
+            var definition=module.GetType(type.TrimStart('.'));
+            if (definition?.IsEnum!=true) throw new NotSupportedException();
+            var storage=definition.Fields.Single(f=>f.Name=="value__").FieldType.MetadataType;
+            // Both enums use ECMA-335 element type codes for integral primitives.
+            return (Metadata.PrimitiveTypeCode)storage;
+        }
+    }
+
+    static void CheckAttributes(byte[] data,ModuleDefinition module,Rules rules)
+    {
+        using var pe=new PEReader(new MemoryStream(data,false));
+        var reader=Metadata.PEReaderExtensions.GetMetadataReader(pe);
+        var types=new AttributeTypes(module);
+        void Inspect(object? value)
+        {
+            if (value is string text) CheckText(text,rules);
+            if (value is ImmutableArray<Metadata.CustomAttributeTypedArgument<string>> array)
+                foreach (var item in array) Inspect(item.Value);
+        }
+        foreach (var handle in reader.CustomAttributes)
+        {
+            var dataRow=reader.GetCustomAttribute(handle);
+            var attribute=dataRow.DecodeValue(types);
+            // A four-component SDK file version is not an IPv4 address.
+            if (dataRow.Constructor.Kind==Metadata.HandleKind.MemberReference &&
+                reader.GetMemberReference((Metadata.MemberReferenceHandle)dataRow.Constructor).Parent is
+                    { Kind: Metadata.HandleKind.TypeReference } parent &&
+                types.GetTypeFromReference(reader,(Metadata.TypeReferenceHandle)parent,0)=="System.Reflection.AssemblyFileVersionAttribute" &&
+                attribute.NamedArguments.IsEmpty && attribute.FixedArguments.Length==1 &&
+                attribute.FixedArguments[0].Value is string version && Version.TryParse(version,out _))
+                continue;
+            foreach (var arg in attribute.FixedArguments) Inspect(arg.Value);
+            foreach (var arg in attribute.NamedArguments) Inspect(arg.Value);
+        }
+    }
+
     static byte[] Rewrite(byte[] bytes,Mask mask,Rules rules)
     {
         using var source=new MemoryStream(bytes,false);
@@ -142,6 +212,11 @@ public static class ManagedPackage
             CheckText(changed,rules);
             return changed;
         }
+        void RewriteConstant(IConstantProvider provider)
+        {
+            if (provider.HasConstant && provider.Constant is string value)
+                provider.Constant=Literal(value);
+        }
         foreach (var type in module.GetTypes())
         {
             type.Name=mask.Encode(type.Name);
@@ -149,15 +224,24 @@ public static class ManagedPackage
             foreach (var field in type.Fields)
             {
                 field.Name=mask.Encode(field.Name);
-                if (field.HasConstant && field.Constant is string value) field.Constant=Literal(value);
+                RewriteConstant(field);
             }
-            foreach (var prop in type.Properties) prop.Name=mask.Encode(prop.Name);
+            foreach (var prop in type.Properties)
+            {
+                prop.Name=mask.Encode(prop.Name);
+                RewriteConstant(prop);
+            }
             foreach (var ev in type.Events) ev.Name=mask.Encode(ev.Name);
             foreach (var method in type.Methods)
             {
                 if (method.IsPInvokeImpl) throw new NotSupportedException();
                 method.Name=mask.Encode(method.Name);
-                foreach (var parameter in method.Parameters) parameter.Name=mask.Encode(parameter.Name);
+                RewriteConstant(method.MethodReturnType);
+                foreach (var parameter in method.Parameters)
+                {
+                    parameter.Name=mask.Encode(parameter.Name);
+                    RewriteConstant(parameter);
+                }
                 if (!method.HasBody) continue;
                 foreach (var instruction in method.Body.Instructions)
                     if (instruction.Operand is string literal) instruction.Operand=Literal(literal);
@@ -167,6 +251,7 @@ public static class ManagedPackage
         assembly.Write(result,new WriterParameters { DeterministicMvid=true,Timestamp=0 });
         var data=result.ToArray();
         ClearVersionStrings(data);
+        CheckAttributes(data,module,rules);
         foreach (var text in new[]{Encoding.UTF8.GetString(data),Encoding.Unicode.GetString(data),
             Encoding.Unicode.GetString(data,1,data.Length-1)})
             if (rules.Names.Concat(rules.Targets.Keys).Any(n=>text.Contains(n,StringComparison.OrdinalIgnoreCase)))
