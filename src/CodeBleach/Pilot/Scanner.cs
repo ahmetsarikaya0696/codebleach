@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -36,7 +37,7 @@ public static class Scanner
         MetadataReference.CreateFromFile(typeof(string).Assembly.Location));
 
     static readonly Regex Sensitive = Pattern("""
-        \b(?:\d{11}|TR(?:\s*\d){24})\b|(?:\+?90[\s-]?)?0?5\d\d(?:[ -]?\d){7}\b|[\w.+-]+@[\w.-]+\.\w+|(?:ad\s*soyad|full.?name|password|pwd|secret|api.?key|access.?token|token|connectionstrings?|data source|server)\b["']?\s*[:=]|bearer\s+\S+|-----BEGIN .*PRIVATE KEY|eyJ[\w-]+\.[\w-]+\.
+        \b(?:\d{11}|TR(?:\s*\d){24})\b|(?:\+?90[\s-]?)?0?5\d\d(?:[ -]?\d){7}\b|[\w.+-]+@[\w.-]+\.\w+|(?:ad\s*soyad|full.?name|(?:db|smtp|user)?password|pwd|(?:client.?|app.?)?secret|api.?key|(?:access.?|refresh.?)?token|private.?key|connectionstrings?|data source|server)\b["']?\s*[:=]|bearer\s+\S+|-----BEGIN .*PRIVATE KEY|eyJ[\w-]+\.[\w-]+\.
         """);
     static readonly Regex Address = Pattern("""
         (?:https?|ftp|wss?)://|\\\\[^\\]|\b[a-z]:[\\/]|(?:\d{1,3}\.){3}\d{1,3}|:\d{2,5}\b|(?:[\w-]+\.)+(?:com|net|org|tr|io|dev|local|internal|test|gov|edu|corp|lan|cloud|app|co|biz|info)\b|(?:^|[\s"=])/(?:home|users|var|opt)/
@@ -44,6 +45,29 @@ public static class Scanner
     static readonly Regex Review = Pattern("""
         \b(?:fetch|HttpClient|BaseAddress|Refit|Route|HttpGet|HttpPost|GetAsync|PostAsync|href|src|ActionLink|MapGet|MapPost|FROM|JOIN)\b|@page\b|//|<!--|/\*|\$"
         """);
+
+    // Decode JSON escapes before checking both property names and string values.
+    // Count source lines using UTF-8 offsets without exposing the decoded text.
+    static List<(string Text,int Line)> EscapedJson(string text)
+    {
+        var bytes=Encoding.UTF8.GetBytes(text);
+        var reader=new Utf8JsonReader(bytes,new JsonReaderOptions
+        {
+            AllowTrailingCommas=true, CommentHandling=JsonCommentHandling.Skip
+        });
+        var tokens=new List<(string,int)>();
+        int offset=0, line=1;
+        while (reader.Read())
+        {
+            if (reader.TokenType is not (JsonTokenType.PropertyName or JsonTokenType.String) ||
+                !reader.ValueIsEscaped) continue;
+            while (offset<reader.TokenStartIndex)
+                if (bytes[offset++]=='\n') line++;
+            var value=reader.GetString()!;
+            tokens.Add((reader.TokenType==JsonTokenType.PropertyName ? value+":" : value,line));
+        }
+        return tokens;
+    }
 
     public static IEnumerable<Finding> Scan(Item file, int number, string[] names)
     {
@@ -74,6 +98,15 @@ public static class Scanner
         {
             index++;
             foreach (var f in Inspect(line,index)) yield return f;
+        }
+        if (file.Path.EndsWith(".json",StringComparison.OrdinalIgnoreCase) && file.Text.Contains('\\'))
+        {
+            List<(string Text,int Line)>? decoded=null;
+            try { decoded=EscapedJson(file.Text); }
+            catch (Exception e) when (e is JsonException or InvalidOperationException) { }
+            if (decoded==null) yield return new(number,0,"invalid-json","block");
+            else foreach (var token in decoded)
+                foreach (var f in Inspect(token.Text,token.Line)) yield return f;
         }
         if (!file.Path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)) yield break;
         var tree = CSharpSyntaxTree.ParseText(file.Text);
