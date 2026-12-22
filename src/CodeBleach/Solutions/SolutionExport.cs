@@ -7,7 +7,7 @@ namespace CodeBleach.Solutions;
 
 public static class SolutionExport
 {
-    const string Usage="codebleach <solution.slnx> [-o <new-directory>] [--rules <json>] [--root <source-root>] [--feed <local-directory>] [--gitleaks <executable>]";
+    const string Usage="codebleach <solution.slnx> [-o <new-directory>] [--rules <json>] [--root <source-root>] [--feed <local-directory>] [--gitleaks <executable>] [--state <private-directory>]";
     static readonly HashSet<string> FrameworkNames=new(StringComparer.OrdinalIgnoreCase)
         {"System","Microsoft","App","Client","Web","Api","Server","Shared","Tests","Solution","Core","Common","Library","Test","Services","Domain","Data","Program","Application","Infrastructure","Blazor","Model","Models","Service","Project","Sample"};
 
@@ -15,7 +15,7 @@ public static class SolutionExport
     {
         if (args is ["--help"] or ["-h"]) { Console.WriteLine(Usage); return 0; }
         if (args.Length<1 || args.Length%2!=1) { Console.Error.WriteLine(Usage); return 2; }
-        string? output=null,root=null,rulesPath=null;
+        string? output=null,root=null,rulesPath=null,state=null;
         string? scanner=Environment.GetEnvironmentVariable("CODEBLEACH_GITLEAKS");
         var feeds=new List<string>();
         for (int i=1;i<args.Length;i+=2)
@@ -23,6 +23,7 @@ public static class SolutionExport
             switch (args[i])
             {
                 case "-o" or "--output": output=args[i+1]; break;
+                case "--state": state=args[i+1]; break;
                 case "--root": root=args[i+1]; break;
                 case "--rules": rulesPath=args[i+1]; break;
                 case "--feed": feeds.Add(args[i+1]); break;
@@ -42,6 +43,15 @@ public static class SolutionExport
                 "CodeBleach-"+Guid.NewGuid().ToString("N")[..12]));
             string parent=Path.GetDirectoryName(destination)!;
             if (Directory.Exists(destination) || !Directory.Exists(parent)) throw new IOException();
+            string head="local-copy";
+            if (state!=null)
+            {
+                step="protected Windows session (clean Git root required)";
+                if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
+                state=Inventory.Root(state);
+                Inventory.Separate(sourceRoot,state,destination);
+                head=ProcessRunner.CleanHead(sourceRoot);
+            }
             if (string.IsNullOrWhiteSpace(scanner))
             {
                 scanner=(Environment.GetEnvironmentVariable("PATH")??"").Split(Path.PathSeparator)
@@ -86,6 +96,7 @@ public static class SolutionExport
             var files=graph.Read(ct).Where(i=>i.Decision!="excluded" || rules.Images?.Contains(i.Path)==true).ToList();
             // Never propagate deployment settings or local launch profiles by default.
             // An explicit per-file stub can preserve a reviewed application contract.
+            var originals=new Dictionary<string,string>();
             var stubs=new Dictionary<string,string>(input.Stubs ?? new(),StringComparer.Ordinal);
             int replaced=0;
             foreach (var file in files.Where(i=>i.Decision=="text"))
@@ -124,14 +135,16 @@ public static class SolutionExport
                 }
                 if (settings.Length==0 && !changed) continue;
                 settings.Remove();
+                if (state!=null) originals.Add(file.Path,Ledger.Hash(file.Bytes));
                 files[i]=file with {Text=document.ToString(SaveOptions.DisableFormatting)};
             }
             step="source masking";
-            var (book,masked)=Mask.Prepare(graph.Root,"local-copy",rules,files,ct);
+            var (book,masked)=Mask.Prepare(graph.Root,head,rules,files,ct);
             var mask=new Mask(book.Map);
             if (packages.PublicIds.Any(id=>mask.Encode(id)!=id)) throw new InvalidDataException();
             string stageRoot=Path.Combine(parent,".cb-"+Guid.NewGuid().ToString("N"));
             Inventory.Separate(graph.Root,stageRoot,destination);
+            bool saved=false;
             try
             {
                 Inventory.Stage(graph.Root,stageRoot,destination,masked,stage=>
@@ -169,6 +182,8 @@ public static class SolutionExport
                     }
                     File.WriteAllText(config,configuration.ToString());
                     hashes.Add(config,Ledger.Hash(File.ReadAllBytes(config)));
+                    var generated=state==null ? null : hashes.ToDictionary(
+                        pair=>Path.GetRelativePath(stage,pair.Key).Replace('\\','/'),pair=>pair.Value);
                     foreach (var item in masked) hashes.Add(Inventory.Resolve(stage,item.Path),Ledger.Hash(item.Bytes));
                     step="final audit";
                     ProcessRunner.Run(stageRoot,scanner,"dir","--redact","--no-banner","--exit-code","1",stage);
@@ -177,9 +192,26 @@ public static class SolutionExport
                         Ledger.Hash(File.ReadAllBytes(p))!=hash)) throw new InvalidDataException();
                     var check=new SolutionGraph(Inventory.Resolve(stage,mask.Encode(graph.Entry)),stage);
                     if (check.Projects.Count!=graph.Projects.Count) throw new InvalidDataException();
+                    if (state!=null)
+                    {
+                        step="protected solution record";
+                        var session=SolutionProof.Capture(book,rules,stage,state,originals,generated!,ct);
+                        Directory.CreateDirectory(state);
+                        session.Save(state,destination);
+                        saved=true;
+                        var stored=Ledger.LoadSolution(state,destination,graph.Root);
+                        if (Import.Plan(stored,stored.Solution!.Policy,stage,state,ct).Count!=0)
+                            throw new InvalidDataException();
+                    }
                 },ct);
             }
+            catch
+            {
+                if (saved) File.Delete(Ledger.FileName(state!,destination));
+                throw;
+            }
             finally { if (Directory.Exists(stageRoot)) Directory.Delete(stageRoot,true); }
+            if (saved) Console.WriteLine("Protected solution session saved. Use solution-import --help for review.");
             if (output==null) Console.WriteLine($"Output directory next to source root: {Path.GetFileName(destination)}");
             Console.WriteLine($"Local review copy: {graph.Projects.Count} projects, {masked.Length} source files, {packages.Selected.Count} local packages. Review before sharing.");
             if (replaced>0) Console.WriteLine($"{replaced} settings files replaced with empty defaults. Supply reviewed Stubs for required values.");

@@ -76,5 +76,25 @@ public partial class PilotTests
         Assert.Contains("OrnekKent.Summary.Total(1 + 1)",File.ReadAllText(Path.Combine(review,"Checks","Smoke.cs")));
         Assert.Equal(head,CleanHead(Source));
         Assert.False(File.Exists(Path.Combine(Source,"Added.cs")));
+
+        // Exercise the installed SLNX path with the real Windows user vault.
+        var src=Directory.CreateDirectory(Path.Combine(root,"solution")).FullName;
+        Git(src,"init","-q");
+        Git(src,"config","core.autocrlf","false");
+        var slnx=Path.Combine(src,"OrnekKent.slnx");
+        File.WriteAllText(slnx,"""<Solution><Project Path="Web.csproj"/></Solution>""");
+        File.WriteAllText(Path.Combine(src,"Web.csproj"),"<Project/>");
+        File.WriteAllText(Path.Combine(src,"OrnekKent.cs"),"class OrnekKent {}");
+        Git(src,"add",".");
+        Git(src,"-c","user.name=Pilot","-c","user.email=test@example.test","-c","commit.gpgsign=false","commit","-qm","base");
+        var target=Path.Combine(root,"solution-copy");
+        await Cli(0,slnx,"--state",State,"-o",target);
+        var edited=Directory.GetFiles(target,"*.cs").Single();
+        File.AppendAllText(edited," // update");
+        var preview2=await Cli(0,"solution-import",src,State,target,"--dry-run");
+        var branchPath=Path.Combine(root,"solution-review");
+        await Cli(0,"solution-import",src,State,target,"--approve",preview2.Trim().Split('\n').Last().Trim(),branchPath);
+        Assert.Equal("class OrnekKent {} // update",File.ReadAllText(Path.Combine(branchPath,"OrnekKent.cs")));
+        Assert.Equal("class OrnekKent {}",File.ReadAllText(Path.Combine(src,"OrnekKent.cs")));
     }
 }

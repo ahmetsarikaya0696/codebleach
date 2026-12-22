@@ -118,12 +118,17 @@ public static class Import
 
     public static int Execute(string[] args,string source,Rules rules,CancellationToken ct)
     {
-        if (args is not ([_,_,_,_,_,"--dry-run"] or [_,_,_,_,_,"--approve",_,_] or
-            [_,_,_,_,_,"--approve",_,_,"--allow-delete"])) return 2;
+        if (args.Length<6) return 2;
         var state=Inventory.Root(args[3]);
         var output=Inventory.Root(args[4]);
         Inventory.Separate(source,state,output);
-        var book=Ledger.Load(state,output,source,rules);
+        return Review(Ledger.Load(state,output,source,rules),rules,state,output,args[5..],ct);
+    }
+
+    public static int Review(Ledger book,Rules rules,string state,string output,string[] options,CancellationToken ct)
+    {
+        if (options is not (["--dry-run"] or ["--approve",_,_] or ["--approve",_,_,"--allow-delete"])) return 2;
+        var source=book.Source;
         var head=CleanHead(source);
         Git(source,"merge-base","--is-ancestor",book.Commit,head);
         var changes=Plan(book,rules,output,state,ct);
@@ -140,9 +145,9 @@ public static class Import
             Console.WriteLine($"F{++index:D5} {c.Kind} {category}");
         }
         Console.WriteLine(digest);
-        if (args[5]=="--dry-run" || changes.Count==0) return 0;
-        if (digest!=args[6] || changes.Any(c => c.Content==null) && args.Length!=9) return 1;
-        string review=Inventory.Root(args[7]);
+        if (options[0]=="--dry-run" || changes.Count==0) return 0;
+        if (digest!=options[1] || changes.Any(c => c.Content==null) && options.Length!=4) return 1;
+        string review=Inventory.Root(options[2]);
         Inventory.Separate(source,state,output,review);
         Apply(source,head,review,changes,ct);
         return 0;

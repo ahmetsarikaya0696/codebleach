@@ -9,6 +9,7 @@ public record Ledger(int Version, string Source, string Commit, string RulesHash
     Dictionary<string,string> Map, Stamp[] Files, string[] Exclusions)
 {
     public const int CurrentVersion = 2;
+    public SolutionProof? Solution { get; init; }
     public string? ExcludedDigest { get; init; }
 
     // Bind protected state to this checkout and this specific output, not just the Windows account.
@@ -42,11 +43,26 @@ public record Ledger(int Version, string Source, string Commit, string RulesHash
 
     public static Ledger Load(string state, string output, string source, Rules rules)
     {
+        var ledger=Open(state,output,source);
+        if (ledger.Solution!=null || ledger.RulesHash!=RuleHash(rules)) throw new InvalidDataException();
+        return ledger;
+    }
+
+    public static Ledger LoadSolution(string state,string output,string source)
+    {
+        var ledger=Open(state,output,source);
+        if (ledger.Solution==null || ledger.RulesHash!=RuleHash(ledger.Solution.Policy))
+            throw new InvalidDataException();
+        return ledger;
+    }
+
+    static Ledger Open(string state,string output,string source)
+    {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         var data = ProtectedData.Unprotect(File.ReadAllBytes(FileName(state,output)),
             Context(source,output), DataProtectionScope.CurrentUser);
         var ledger = JsonSerializer.Deserialize<Ledger>(data)!;
-        if (ledger.Version != CurrentVersion || ledger.Source != source || ledger.RulesHash != RuleHash(rules))
+        if (ledger.Version != CurrentVersion || ledger.Source != source)
             throw new InvalidDataException();
         return ledger;
     }

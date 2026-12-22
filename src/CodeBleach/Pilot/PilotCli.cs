@@ -20,6 +20,20 @@ public static class PilotCli
         Console.CancelKeyPress += Cancel;
         try
         {
+            if (args is ["solution-import",..])
+            {
+                if (args.Length<5)
+                {
+                    Console.WriteLine("solution-import SOURCE STATE OUTPUT (--dry-run | --approve DIGEST REVIEW [--allow-delete])");
+                    return args is [_,"--help"] ? 0 : 2;
+                }
+                var checkout=Inventory.Root(args[1]);
+                var vault=Inventory.Root(args[2]);
+                var directory=Inventory.Root(args[3]);
+                Inventory.Separate(checkout,vault,directory);
+                var session=Ledger.LoadSolution(vault,directory,checkout);
+                return Import.Review(session,session.Solution!.Policy,vault,directory,args[4..],stop.Token);
+            }
             if (args is [_, "--help"])
             {
                 Console.WriteLine("scan SOURCE RULES | export SOURCE RULES STATE OUTPUT --reviewed | audit SOURCE RULES STATE OUTPUT | roundtrip SOURCE RULES STATE OUTPUT | import SOURCE RULES STATE OUTPUT (--dry-run | --approve DIGEST REVIEW [--allow-delete])");
