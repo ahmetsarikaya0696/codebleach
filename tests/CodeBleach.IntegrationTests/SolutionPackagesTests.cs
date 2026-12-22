@@ -112,4 +112,19 @@ public sealed class SolutionPackagesTests : IDisposable
         }
         finally { if (Directory.Exists(output)) Directory.Delete(output,true); }
     }
+
+    [Fact]
+    public void EveryProjectMustProveTheOriginOfItsRestoredVersion()
+    {
+        Restored("https://api.nuget.org/v3/index.json");
+        var second=Directory.CreateDirectory(Path.Combine(root,"Second")).FullName;
+        var obj=Directory.CreateDirectory(Path.Combine(second,"obj")).FullName;
+        File.Copy(Path.Combine(root,"Sample.csproj"),Path.Combine(second,"Other.csproj"));
+        File.WriteAllText(Path.Combine(obj,"project.assets.json"),
+            """{"packageFolders":{},"libraries":{"Vendor.Library/2.0.0":{"type":"package"}}}""");
+        var solution=Path.Combine(root,"Sample.slnx");
+        File.WriteAllText(solution,
+            """<Solution><Project Path="Sample.csproj"/><Project Path="Second/Other.csproj"/></Solution>""");
+        Assert.Throws<InvalidDataException>(()=>new LocalPackages(new SolutionGraph(solution)));
+    }
 }
