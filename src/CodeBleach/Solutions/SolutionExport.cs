@@ -65,9 +65,6 @@ public static class SolutionExport
             }
             step="NuGet resolution";
             var packages=new LocalPackages(graph,ct);
-            if (packages.External.Count>0 && graph.Feeds.Count==0 && graph.MissingFeed)
-                throw new InvalidDataException();
-            foreach (var feed in graph.Feeds) Inventory.Separate(feed,destination);
             step="rules";
             if (rulesPath!=null && Path.GetFullPath(rulesPath).StartsWith(graph.Root+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException();
@@ -114,7 +111,7 @@ public static class SolutionExport
             step="source masking";
             var (book,masked)=Mask.Prepare(graph.Root,"local-copy",rules,files,ct);
             var mask=new Mask(book.Map);
-            if (packages.External.Any(id=>mask.Encode(id)!=id)) throw new InvalidDataException();
+            if (packages.PublicIds.Any(id=>mask.Encode(id)!=id)) throw new InvalidDataException();
             string stageRoot=Path.Combine(parent,".cb-"+Guid.NewGuid().ToString("N"));
             Inventory.Separate(graph.Root,stageRoot,destination);
             try
@@ -138,7 +135,21 @@ public static class SolutionExport
                         hashes.Add(path,Ledger.Hash(File.ReadAllBytes(path)));
                     }
                     string config=Path.Combine(stage,"NuGet.Config");
-                    File.WriteAllText(config,"""<configuration><packageSources><clear/><add key="AnonymousLocal" value="./_local"/></packageSources></configuration>""");
+                    var sources=new XElement("packageSources",new XElement("clear"),
+                        new XElement("add",new XAttribute("key","AnonymousLocal"),new XAttribute("value","./_local")));
+                    var configuration=new XElement("configuration",sources);
+                    if (packages.PublicIds.Count>0)
+                    {
+                        sources.Add(new XElement("add",new XAttribute("key","nuget.org"),
+                            new XAttribute("value","https://api.nuget.org/v3/index.json")));
+                        configuration.Add(new XElement("packageSourceMapping",
+                            new XElement("packageSource",new XAttribute("key","AnonymousLocal"),
+                                new XElement("package",new XAttribute("pattern","*"))),
+                            new XElement("packageSource",new XAttribute("key","nuget.org"),
+                                packages.PublicIds.Order(StringComparer.OrdinalIgnoreCase).Select(id=>
+                                    new XElement("package",new XAttribute("pattern",id))))));
+                    }
+                    File.WriteAllText(config,configuration.ToString());
                     hashes.Add(config,Ledger.Hash(File.ReadAllBytes(config)));
                     foreach (var item in masked) hashes.Add(Inventory.Resolve(stage,item.Path),Ledger.Hash(item.Bytes));
                     step="final audit";
@@ -153,7 +164,7 @@ public static class SolutionExport
             finally { if (Directory.Exists(stageRoot)) Directory.Delete(stageRoot,true); }
             if (output==null) Console.WriteLine($"Output directory next to source root: {Path.GetFileName(destination)}");
             Console.WriteLine($"Local review copy: {graph.Projects.Count} projects, {masked.Length} source files, {packages.Selected.Count} local packages. Review before sharing.");
-            if (packages.External.Count>0) Console.WriteLine($"{packages.External.Count} non-local package IDs require a trusted cache or separate source.");
+            if (packages.PublicIds.Count>0) Console.WriteLine($"{packages.PublicIds.Count} nuget.org package IDs preserved.");
             return 0;
         }
         catch (OperationCanceledException) { return 130; }

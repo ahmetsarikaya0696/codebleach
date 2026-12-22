@@ -43,9 +43,11 @@ public sealed class LocalPackages
     readonly HashSet<string> feeds;
     readonly HashSet<string> cacheRoots = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string,List<LocalPackage>> candidates = new(StringComparer.OrdinalIgnoreCase);
-    readonly HashSet<string> localIds = new(StringComparer.OrdinalIgnoreCase);
+    sealed record Origin(NuGetVersion Version,bool Public,string Archive);
+    readonly Dictionary<string,List<Origin>> restored = new(StringComparer.OrdinalIgnoreCase);
+    public HashSet<string> PublicIds { get; } = new(StringComparer.OrdinalIgnoreCase);
     public List<LocalPackage> Selected { get; } = [];
-    public HashSet<string> External { get; } = new(StringComparer.OrdinalIgnoreCase);
+
 
     public LocalPackages(SolutionGraph graph,CancellationToken ct=default)
     {
@@ -62,11 +64,34 @@ public sealed class LocalPackages
         {
             var assets=Inventory.Resolve(graph.Root,Path.GetRelativePath(graph.Root,
                 Path.Combine(Path.GetDirectoryName(Path.Combine(graph.Root,project))!,"obj","project.assets.json")).Replace('\\','/'));
-            if (!File.Exists(assets) || new FileInfo(assets).Length>32*1024*1024) continue;
+            if (!File.Exists(assets)) continue;
+            if (new FileInfo(assets).Length>64*1024*1024) throw new InvalidDataException();
             using var doc=JsonDocument.Parse(File.ReadAllBytes(assets));
-            if (doc.RootElement.TryGetProperty("packageFolders",out var roots))
-                foreach (var path in roots.EnumerateObject())
-                    if (Path.IsPathFullyQualified(path.Name) && Directory.Exists(path.Name)) cacheRoots.Add(Inventory.Root(path.Name));
+            if (!doc.RootElement.TryGetProperty("packageFolders",out var roots) ||
+                !doc.RootElement.TryGetProperty("libraries",out var libraries)) continue;
+            var folders=roots.EnumerateObject().Select(x=>x.Name).Where(path=>
+                Path.IsPathFullyQualified(path) && Directory.Exists(path)).Select(path=>Inventory.Root(path)).ToArray();
+            foreach (var library in libraries.EnumerateObject())
+            {
+                ct.ThrowIfCancellationRequested();
+                if (library.Value.GetProperty("type").GetString()!="package") continue;
+                var key=library.Name.Split('/');
+                if (key.Length!=2) throw new InvalidDataException();
+                var id=key[0];
+                LocalPackage.ValidateId(id);
+                var version=NuGetVersion.Parse(key[1]);
+                if (!restored.TryGetValue(id,out var entries)) restored[id]=entries=[];
+                foreach (var folder in folders)
+                {
+                    var origin=ReadOrigin(folder,id,version);
+                    if (origin==null) continue;
+                    if (entries.Any(o=>o.Public!=origin.Public)) throw new InvalidDataException();
+                    entries.Add(origin);
+                    if (origin.Public) PublicIds.Add(id);
+                    break;
+                }
+                if (!entries.Any(o=>o.Version==version)) throw new InvalidDataException();
+            }
         }
 
         var pending=new Queue<(string Id,string? Range)>(graph.References);
@@ -74,14 +99,34 @@ public sealed class LocalPackages
         {
             ct.ThrowIfCancellationRequested();
             LocalPackage.ValidateId(request.Id);
-            var found=Find(request.Id,ct);
-            if (found.Count==0)
+            var range=request.Range==null ? VersionRange.All : VersionRange.Parse(request.Range);
+            // An actual restore takes precedence over any same-ID mirror in a feed.
+            var origins=restored.TryGetValue(request.Id,out var resolved) ? resolved : Cached(request.Id);
+            var matching=origins.Where(o=>range.Satisfies(o.Version)).ToList();
+            var best=range.FindBestMatch(matching.Select(o=>o.Version));
+            List<LocalPackage> found;
+            if (best!=null && (resolved!=null || best==range.MinVersion || range.IsFloating))
             {
-                if (localIds.Contains(request.Id)) throw new InvalidDataException();
-                External.Add(request.Id);
-                continue;
+                var exact=matching.Where(o=>o.Version==best).ToList();
+                if (exact.Any(o=>o.Public))
+                {
+                    if (exact.Any(o=>!o.Public) || Selected.Any(p=>StringComparer.OrdinalIgnoreCase.Equals(p.Id,request.Id)))
+                        throw new InvalidDataException();
+                    PublicIds.Add(request.Id);
+                    continue;
+                }
+                found=exact.Select(o=>LocalPackage.Open(o.Archive)).ToList();
+                if (found.Any(p=>!StringComparer.OrdinalIgnoreCase.Equals(p.Id,request.Id) || p.Version!=best))
+                    throw new InvalidDataException();
             }
-            var range=VersionRange.Parse(request.Range ?? throw new InvalidDataException());
+            else
+            {
+                if (resolved!=null || matching.Any(o=>o.Public)) throw new InvalidDataException();
+                found=Find(request.Id,ct);
+                if (found.Count==0) found=matching.Select(o=>LocalPackage.Open(o.Archive)).ToList();
+            }
+            if (PublicIds.Contains(request.Id) || found.Any(p=>!StringComparer.OrdinalIgnoreCase.Equals(p.Id,request.Id)))
+                throw new InvalidDataException();
             var match=range.FindBestMatch(found.Select(p=>p.Version)) ?? throw new InvalidDataException();
             var choices=found.Where(p=>p.Version==match).ToList();
             if (choices.Count>1 && choices.Select(p=>Ledger.Hash(File.ReadAllBytes(p.File))).Distinct().Count()>1)
@@ -132,24 +177,43 @@ public sealed class LocalPackages
                 }
             }
         }
-        if (list.Count!=0) return list;
-        foreach (string root in cacheRoots)
-        {
-            string dir=Inventory.Root(Path.Combine(root,id.ToLowerInvariant()));
-            if (!Directory.Exists(dir)) continue;
-            foreach (string folder in Directory.EnumerateDirectories(dir))
-            {
-                Inventory.Root(folder);
-                var metadata=Inventory.Resolve(folder,".nupkg.metadata");
-                if (!File.Exists(metadata) || new FileInfo(metadata).Length>65536) continue;
-                using var doc=JsonDocument.Parse(File.ReadAllBytes(metadata));
-                if (!doc.RootElement.TryGetProperty("source",out var source) || source.GetString() is not string location ||
-                    !(Path.IsPathFullyQualified(location) || location.StartsWith("file:",StringComparison.OrdinalIgnoreCase))) continue;
-                localIds.Add(id);
-                foreach (var path in Directory.EnumerateFiles(folder,"*.nupkg"))
-                    Add(Inventory.Resolve(folder,Path.GetFileName(path)));
-            }
-        }
         return list;
+    }
+
+    List<Origin> Cached(string id)
+    {
+        var result=new List<Origin>();
+        foreach (var root in cacheRoots)
+        {
+            var dir=Inventory.Root(Path.Combine(root,id.ToLowerInvariant()));
+            if (!Directory.Exists(dir)) continue;
+            foreach (var folder in Directory.EnumerateDirectories(dir))
+                if (NuGetVersion.TryParse(Path.GetFileName(folder),out var version) &&
+                    ReadOrigin(root,id,version) is { } origin) result.Add(origin);
+        }
+        return result;
+    }
+
+    static Origin? ReadOrigin(string root,string id,NuGetVersion version)
+    {
+        var name=id.ToLowerInvariant();
+        var number=version.ToNormalizedString().ToLowerInvariant();
+        var folder=Inventory.Root(Path.Combine(root,name,number));
+        var metadata=Inventory.Resolve(folder,".nupkg.metadata");
+        if (!File.Exists(metadata)) return null;
+        if (new FileInfo(metadata).Length>65536) throw new InvalidDataException();
+        using var doc=JsonDocument.Parse(File.ReadAllBytes(metadata));
+        if (!doc.RootElement.TryGetProperty("source",out var source) ||
+            source.GetString() is not string location || string.IsNullOrWhiteSpace(location))
+            throw new InvalidDataException();
+        bool isPublic=false;
+        if (!Path.IsPathFullyQualified(location))
+        {
+            if (!Uri.TryCreate(location,UriKind.Absolute,out var uri) ||
+                uri.Scheme is not ("file" or "http" or "https")) throw new InvalidDataException();
+            var host=uri.IdnHost.TrimEnd('.').ToLowerInvariant();
+            isPublic=(uri.Scheme is "http" or "https") && (host is "nuget.org" or "www.nuget.org" or "api.nuget.org");
+        }
+        return new(version,isPublic,Inventory.Resolve(folder,name+"."+number+".nupkg"));
     }
 }
