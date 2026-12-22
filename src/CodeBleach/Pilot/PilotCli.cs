@@ -35,7 +35,7 @@ public static class PilotCli
                 Console.WriteLine("Review free text and dynamic destinations locally.");
                 return status;
             }
-            return 2;
+            return Transfer.Execute(args,source,rules,stop.Token);
         }
         catch (OperationCanceledException) { return 130; }
         catch (Exception) { Console.Error.WriteLine("Local validation failed. No approval."); return 1; }
