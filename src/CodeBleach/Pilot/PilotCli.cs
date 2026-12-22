@@ -35,6 +35,15 @@ public static class PilotCli
                 Console.WriteLine("Review free text and dynamic destinations locally.");
                 return status;
             }
+            if (args is ["roundtrip",_,_,_,_])
+            {
+                var state = Inventory.Root(args[3]);
+                var output = Inventory.Root(args[4]);
+                Inventory.Separate(source,state,output);
+                var book = Ledger.Load(state,output,source,rules);
+                RoundTrip.Verify(book,output,rules,stop.Token);
+                return 0;
+            }
             if (args[0] == "import") return Import.Execute(args,source,rules,stop.Token);
             return Transfer.Execute(args,source,rules,stop.Token);
         }

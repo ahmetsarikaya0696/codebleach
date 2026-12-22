@@ -90,6 +90,8 @@ A ve B tek başına dış paylaşıma hazır sürüm sayılmaz. Önce küçük b
 
 ## T07 · Sürüm testleri
 
+[Tur ve hata senaryoları](../tests/CodeBleach.IntegrationTests/PilotRoundTripTests.cs) · Kaynak, maske ve geri dönüş kopyalarında Release derleme, birer test ve Chromium üzerinde MVC ve Blazor DOM kontrolleri geçti. NuGet kaynakları kapalı, tarayıcı istekleri loopback ile sınırlıydı. İşletim sistemi seviyesinde ağ izolasyonu doğrulanmadı. Hariç dizinler için içerik özeti alınmaz.
+
 - [ ] **7.1** `roundtrip` ile değişikliksiz aktarımı doğrula. Geri çevrilebilir dosyaları gerçekten yeniden oluşturup bayt düzeyinde karşılaştır. Hariç tutulan ve sentetik alanların kurum içi asıllarının değişmediğini ayrıca doğrula.
 - [ ] **7.2** Aşağıdaki senaryoları entegrasyon testlerine bağla.
 
@@ -104,7 +106,7 @@ A ve B tek başına dış paylaşıma hazır sürüm sayılmaz. Önce küçük b
 | Aynı çıktının yeniden içeri alınması | Yinelenen değişiklik yok |
 | Dışarıdan eklenen build hedefi | İnceleme öncesinde çalışmaz |
 
-- [ ] **7.3** Başlangıç, maskeli ve geri alınmış çözüm için build, test ve temel kullanıcı akışlarını karşılaştır. Hatalı CLI çağrıları sıfırdan farklı çıkış kodu versin.
+- [x] **7.3** Başlangıç, maskeli ve geri alınmış çözüm için build, test ve temel kullanıcı akışlarını karşılaştır. Hatalı CLI çağrıları sıfırdan farklı çıkış kodu versin.
 
 **Kabul** — Tüm senaryolar geçer. Kayıpsız dönüşüm tek başına sızıntı kontrolünün yerine geçmez.
 
