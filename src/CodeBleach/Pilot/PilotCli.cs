@@ -6,6 +6,9 @@ public record Rules(string[] Names, Dictionary<string,string> Targets)
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string[]? Images { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string,string>? Stubs { get; init; }
 }
 
 public static class PilotCli
@@ -27,7 +30,11 @@ public static class PilotCli
             string rulesPath = Path.GetFullPath(args[2]);
             if (rulesPath.StartsWith(source + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
                 return 2;
-            var rules = JsonSerializer.Deserialize<Rules>(File.ReadAllText(rulesPath))!;
+            var rules = JsonSerializer.Deserialize<Rules>(File.ReadAllText(rulesPath), new JsonSerializerOptions
+            {
+                UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow,
+                AllowDuplicateProperties = false
+            })!;
             if (rules.Names.Length == 0 || rules.Names.Any(string.IsNullOrWhiteSpace)) return 2;
             if (args is ["scan", _, _])
             {

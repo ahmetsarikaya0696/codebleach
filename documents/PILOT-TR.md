@@ -40,7 +40,7 @@ codebleach import SOURCE RULES STATE OUTPUT --dry-run
 codebleach import SOURCE RULES STATE OUTPUT --approve DIGEST REVIEW
 ```
 
-1. F numaraları sıralı envanteri gösterir. L0 dosya yoludur. Özel adları ve adresleri kurallara ekle. Kişisel verileri ve sırları kaynakta güvenli ayarlara taşı. Serbest metni, dinamik adresleri, kimlik sağlayıcılarını, paket kaynaklarını ve görselleri elle incele. Gerekli hizmetleri test sağlayıcılarıyla değiştir. Özel kurallara sır ekleme.
+1. F numaraları sıralı envanteri gösterir. L0 dosya yoludur. Özel adları ve adresleri kurallara ekle. Kişisel verileri ve sırları kaynakta güvenli ayarlara taşı. Serbest metni, dinamik adresleri, kimlik sağlayıcılarını, paket kaynaklarını ve görselleri elle incele. Gerekli hizmetler için Stubs ile test karşılıklarını tanımla. Özel kurallara sır ekleme.
 2. Yalnızca gözden geçirdiğin kaynak için --reviewed kullan. Yerel adayın dosyalarını incele. Audit ve roundtrip işlemlerini dış düzenlemeden önce çalıştır. Başarılı denetim kurum izni sağlamaz.
 3. İncelenmiş adayın ayrı bir kopyasını ağ erişimi kapalı, kimlik bilgisi bulunmayan bir sanal makinede önceden hazırlanmış paketlerle derle. MVC ve Blazor akışlarını karşılaştır. Test artıklarını OUTPUT içine koyma.
 4. Dış değişikliklerden sonra --dry-run komutunun son satırındaki özeti DIGEST yerine yaz. Silme veya taşıma için ayrıca --allow-delete gerekir. Aynı içerikteki taşımalar saptanır. Düzenlenerek taşınan dosya ekleme ve silme olarak görünür. Sentetik adres içeren dosyadaki değişiklik engellenir.
@@ -55,3 +55,12 @@ codebleach import SOURCE RULES STATE OUTPUT --approve DIGEST REVIEW
 - Fork'ta 4a631c3 tabanında Linux x64 SDK 10.0.100, Gitleaks 8.24.3 ve Chromium 140 kullanıldı. Sentetik 14 dosya geri dönüşte bayt düzeyinde eşleşti. Özgün, maskeli ve geri çevrilmiş kopyalar ayrı dizinlerde yerel önbellekten derlendi. Üç test ve altı DOM kontrolü geçti. WASM görevleri süreç içinde çalıştı. Tarayıcı yalnızca loopback kullandı. İşletim sistemi seviyesinde ağ yalıtımı sınanmadı.
 - T08 yerel Debug paketi 2.5.0-pilot.2 kuruldu. Linux üzerinde DPAPI gerektiren dışa aktarma çıktı oluşturmadan durdu. Windows kurulumu, gerçek kurum içi özellik, kullanıcı onayı ve dış paylaşım izni doğrulanmadı.
 - UTF-8 dışındaki metinler engellenir. Dönüşüm kuralları metin tabanlıdır. Roslyn sabit incelemesi tek dosya kapsamındadır. İsim çakışmaları, eksik sözlük, kişisel veri ve dinamik servis hedefleri için insan incelemesi gerekir. Dizin bazında hariç tutulan dosyaların içerikleri özetlenmez. Eş zamanlı dosya sistemi değişikliklerine karşı sabit, güvenilir bir çalışma kopyası kullan.
+
+## Özel kaynaklar ve yerel karşılıklar
+
+[Örnek kural dosyası](pilot-rules.example.json) ayrı bir uygulama şablonudur. Kendi kaynak ağacına uygun yolları ve arayüzleri kullan. Anahtarlar kaynak köküne göre tam yazımıyla ve / ayracıyla verilir. Bulunmayan yollar hata üretir.
+
+- Images yalnızca belirtilen PNG, JPG, JPEG, GIF, WebP, ICO ve SVG yollarında sabit görseller üretir. Kaynak görselden piksel veya metadata alınmaz.
+- Stubs belirtilen metin dosyasının tamamını yerel test tanımıyla değiştirir. Yalnızca sentetik içerik yaz. Örnekteki kimlik sağlayıcısı yalnızca test içindir. Her sağlayıcının kendi uygulama sözleşmesini koruması gerekir. Gerçek uygulamadaki kimlik doğrulamayı kapatma.
+- NuGet.Config içindeki özel beslemeler temizlenir. Yerel paket önbelleğini ayrıca hazırla. Proje içindeki paket adresleri ve diğer ağ bağımlılıklarını da incele.
+- Kaynaklar ve yerel karşılıklar ayrı doğrulanır. Bu dosyaları dışarıda değiştirmek veya silmek içeri alma işlemini engeller.

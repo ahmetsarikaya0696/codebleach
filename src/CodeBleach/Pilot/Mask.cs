@@ -40,6 +40,16 @@ public sealed class Mask
 
     public static (Ledger Record, Item[] Files) Prepare(string source, string commit, Rules rules, List<Item> files)
     {
+        var stubs = rules.Stubs ?? new Dictionary<string,string>();
+        var selected = files.Where(i => i.Decision != "excluded").ToDictionary(i => i.Path);
+        foreach (var (path,stub) in stubs)
+        {
+            if (!selected.TryGetValue(path,out var original) || original.Decision != "text" ||
+                string.IsNullOrWhiteSpace(stub) || stub.Contains('\0') ||
+                System.Text.Encoding.UTF8.GetByteCount(stub) > 4*1024*1024)
+                throw new InvalidDataException();
+            selected[path] = original with { Text=stub };
+        }
         var map = new Dictionary<string,string>();
         int index = 0;
         var spellings = new SortedSet<string>(rules.Names,StringComparer.Ordinal);
@@ -48,7 +58,7 @@ public sealed class Mask
             if (string.IsNullOrWhiteSpace(name) || name.Length>128) throw new InvalidDataException();
             var needle = Scanner.Fold(name);
             if (needle.Length == 0) throw new InvalidDataException();
-            foreach (var text in files.Where(i=>i.Decision=="text").SelectMany(i=>new[]{i.Path,i.Text}))
+            foreach (var text in selected.Values.Where(i=>i.Decision=="text").SelectMany(i=>new[]{i.Path,i.Text}))
             {
                 var folded = Scanner.Fold(text);
                 if (folded.Length != text.Length) continue; // unmatched forms still block the final audit
@@ -69,17 +79,28 @@ public sealed class Mask
                 throw new InvalidDataException();
             map.Add(host,target);
         }
+        if (map.Keys.Any(k => Scanner.Scan(new Item("key.txt","text",k),0,[])
+            .Any(f => f.Rule=="personal-or-secret"))) throw new InvalidDataException();
         var mask = new Mask(map);
         var stamps = new List<Stamp>();
         var result = new List<Item>();
-        foreach (var item in files.Where(i => i.Decision != "excluded"))
+        foreach (var original in files.Where(i => i.Decision != "excluded"))
         {
+            var item = selected[original.Path];
             if (item.Decision != "text" || Scanner.Scan(item,0,[]).Any(f => f.Rule == "personal-or-secret"))
                 throw new InvalidDataException();
             var changed = item with { Path = mask.Encode(item.Path), Text = mask.Encode(item.Text) };
-            stamps.Add(new(item.Path,changed.Path,Ledger.Hash(item.Bytes),Ledger.Hash(changed.Bytes),item.Bom,
-                item.Text.Contains("\r\n") ? "CRLF" : "LF"));
+            stamps.Add(new(item.Path,changed.Path,Ledger.Hash(original.Bytes),Ledger.Hash(changed.Bytes),original.Bom,
+                original.Text.Contains("\r\n") ? "CRLF" : "LF",stubs.ContainsKey(item.Path)));
             result.Add(changed);
+        }
+        foreach (var config in files.Where(f => f.Decision == "excluded" && StandIns.IsNuGet(f.Path)))
+        {
+            using var input = File.OpenRead(Inventory.Resolve(source,config.Path));
+            var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(input));
+            var offline = new Item(mask.Encode(config.Path),"text",StandIns.OfflineConfig);
+            stamps.Add(new(config.Path,offline.Path,hash,Ledger.Hash(offline.Bytes),false,"protected",true));
+            result.Add(offline);
         }
         foreach (string path in rules.Images ?? [])
         {
