@@ -81,6 +81,16 @@ public sealed class Mask
                 item.Text.Contains("\r\n") ? "CRLF" : "LF"));
             result.Add(changed);
         }
+        foreach (string path in rules.Images ?? [])
+        {
+            if (!files.Any(f => f.Path == path && f.Decision == "excluded")) throw new InvalidDataException();
+            var original = Inventory.Resolve(source,path);
+            using var input = File.OpenRead(original);
+            var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(input));
+            var image = new Item(mask.Encode(path), "image");
+            stamps.Add(new(path,image.Path,hash,Ledger.Hash(image.Bytes),false,"binary",true));
+            result.Add(image);
+        }
         if (result.Count == 0 || result.Select(i => i.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count() != result.Count)
             throw new InvalidDataException();
         return (new Ledger(1,source,commit,Ledger.RuleHash(rules),map,stamps.ToArray(),

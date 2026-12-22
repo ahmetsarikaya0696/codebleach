@@ -24,10 +24,17 @@ public static class RoundTrip
         Transfer.Check(output,book,rules,ct);
         var mask = new Mask(book.Map);
         var expected = book.Files.ToDictionary(s => s.Mask);
-        foreach (var file in Inventory.Read(output,ct))
+        foreach (var file in StandIns.Read(output,book,ct))
         {
             ct.ThrowIfCancellationRequested();
             var stamp = expected[file.Path];
+            if (stamp.Synthetic)
+            {
+                using var original = File.OpenRead(Inventory.Resolve(book.Source,stamp.Path));
+                if (Convert.ToHexString(SHA256.HashData(original)) != stamp.OriginalHash)
+                    throw new InvalidDataException();
+                continue;
+            }
             var rebuilt = file with {Path=mask.Decode(file.Path),Text=mask.Decode(file.Text)};
             if (rebuilt.Path != stamp.Path || Ledger.Hash(rebuilt.Bytes)!=stamp.OriginalHash ||
                 !File.ReadAllBytes(Inventory.Resolve(book.Source,rebuilt.Path)).SequenceEqual(rebuilt.Bytes))

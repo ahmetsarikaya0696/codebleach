@@ -5,7 +5,7 @@ namespace CodeBleach.Pilot;
 
 public record Item(string Path, string Decision, string Text = "", bool Bom = false)
 {
-    public byte[] Bytes => [.. (Bom ? Encoding.UTF8.GetPreamble() : Array.Empty<byte>()), .. Encoding.UTF8.GetBytes(Text)];
+    public byte[] Bytes => Decision == "image" ? StandIns.Image(Path) : [.. (Bom ? Encoding.UTF8.GetPreamble() : Array.Empty<byte>()), .. Encoding.UTF8.GetBytes(Text)];
 }
 
 public static class Inventory
@@ -117,7 +117,7 @@ public static class Inventory
             foreach (var file in transformed)
             {
                 ct.ThrowIfCancellationRequested();
-                if (file.Decision != "text") throw new InvalidDataException();
+                if (file.Decision is not ("text" or "image")) throw new InvalidDataException();
                 string path = Resolve(stage, file.Path);
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 using var stream = File.Open(path, FileMode.CreateNew);
