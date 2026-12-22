@@ -6,7 +6,7 @@
 
     codebleach 'C:\Dev\Acme\Acme.slnx'
 
-Kaynağa dokunmadan C:\Dev altında CodeBleach- ile başlayan yeni bir klasör oluşturur. Klasör adını ve dosya, proje ve paket sayılarını yazdırır. Git gerekmez. Bu tek yönlü kopya için geri dönüş eşlemesi üretilmez.
+Kaynağa dokunmadan C:\Dev altında CodeBleach- ile başlayan yeni bir klasör oluşturur. Klasör adını ve dosya, proje ve paket sayılarını yazdırır. Varsayılan kullanımda Git gerekmez. Bu tek yönlü kopya için geri dönüş eşlemesi üretilmez.
 
     codebleach 'C:\Dev\Acme\src\Acme.slnx' --root 'C:\Dev\Acme' --feed 'D:\NuGet' -o 'D:\Review\Anonim'
 
@@ -19,11 +19,46 @@ Kaynağa dokunmadan C:\Dev altında CodeBleach- ile başlayan yeni bir klasör o
 
     {"Names":["Acme","OldName"],"Targets":{"acme.test":"node.invalid"}}
 
+## Windows üzerinde değişiklikleri geri alma
+
+Yeni bir dışa aktarmada --state kullanın. Daha önce tek yönlü üretilmiş kopyalar için sonradan eşleştirme yapılamaz. Bu seçenek temiz bir Git çalışma ağacı ve Windows kullanıcı hesabına bağlı DPAPI gerektirir. Windows kabulü henüz tamamlanmadı. İlk denemeyi sentetik bir repoda yapın.
+
+Aşağıdaki örneği ZIP'in kurulduğu klasörde PowerShell ile çalıştırın. C:\Dev\Acme Git köküdür. Çıktı, kullanıcıya özel durum dizini ve yeni inceleme dizini birbirinin ve kaynak ağacının dışında olmalıdır. Üst klasörlerin var olduğundan emin olun.
+
+    $cb = '.\tool\codebleach.exe'
+    $repo = 'C:\Dev\Acme'
+    $state = Join-Path $env:LOCALAPPDATA 'CodeBleach\Sessions'
+    $copy = 'D:\Review\Anonim'
+    $review = 'D:\Review\Degisiklikler'
+    & $cb "$repo\Acme.slnx" --root $repo --state $state -o $copy
+
+Yalnızca inceleyip izin verdiğiniz çıktı dosyalarını paylaşın. Durum dizinini ve kuralları hep yerelde tutun. Dışarıdaki değişiklikleri aynı çıktı yoluna alın. Güvenmediğiniz kodu derlemeden önce aşağıdaki önizlemeyi çalıştırın.
+
+    & $cb solution-import $repo $state $copy --dry-run
+
+Önizlemede her değişiklik için bir sıra numarası, işlem ve kategori görünür. Son satırdaki onay kodu güncel Git commit'ine ve planlanan içeriğe bağlıdır. Değişiklikleri kontrol edip onaylamak için aşağıdaki komuttaki yer tutucuyu o kodla değiştirin.
+
+    & $cb solution-import $repo $state $copy --approve 'ONAY_KODU' $review
+    git -C $review status --short
+    git -C $review diff
+
+Silme veya taşıma varsa ve bunu onaylıyorsanız komutun sonuna --allow-delete ekleyin. Değişiklikler review/codebleach- ile başlayan ayrı bir dalın çalışma dizinine yazılır. Yeni dosyalar git diff çıktısında görünmeyebilir. git status ile bunları da inceleyin. Otomatik commit, merge veya push yapılmaz.
+
+- Kaynakta aynı satır değişmişse işlem durur. Kaynağın temiz olması ve başlangıç commit'inin mevcut dalın geçmişinde yer alması gerekir.
+- Üretilen NuGet.Config, _local paketleri, yer tutucular ve temizleme sırasında özgün içeriği değişen MSBuild dosyaları kilitlidir. Bunların düzenlenmesi veya eksilmesi geri almayı durdurur. Sentetik alan adı içeren dosyaları elle inceleyin.
+- İçe aktarımda bin, obj, .git ve .vs klasörleri taşınmaz. Yeni bağlantılar ve beklenmeyen ikili dosyalar kabul edilmez. Derleme çıktılarını paylaşmayın.
+
+## Uygulama ayarları
+
+.slnx modunda appsettings.json ve appsettings.*.json yerine boş JSON nesnesi, launchSettings.json yerine boş profil listesi yazılır. UserSecretsId ve kuruluşu belirtebilecek proje alanları kaldırılır. Bu nedenle uygulamanın çalışması için gereken yerel örnek ayarları kaynak köküne göre Stubs ile sağlayın. Gerçek parola veya erişim bilgisi koymayın.
+
+    {"Names":["Acme"],"Targets":{},"Stubs":{"Web/appsettings.json":"{\"Demo\":true}"}}
+
 ## Kapsam ve doğrulama
 
 Statik C# proje başvurularını, bağlı dosyaları, ortak MSBuild dosyalarını ve yerel paketlerin geçişli bağımlılıklarını izler. Proje klasörlerinde desteklenen kaynakları toplar. Derleme çıktıları, sürüm kontrolü ve desteklenmeyen dosyalar dışarıda kalabilir. MSBuild hedeflerini çalıştırmaz. Dinamik başvuruları ve bütün koşullu derleme kombinasyonlarını çözemez.
 
-Yerel paketler için lib veya ref altındaki sade, imzasız yönetilen DLL'leri yeniden yazar. Paket kimliklerini, bağımlılıklarını ve eşleşen adları değiştirir. Özgün paketleri, PDB'leri ve yayıncı bilgilerini kopyalamaz. İmzalı, native, gömülü kaynaklı veya özel derleme hedefleri taşıyan desteklenmeyen paketlerde işlem durur.
+Yerel paketler için lib veya ref altındaki sade, imzasız yönetilen DLL'leri yeniden yazar. Paket kimliklerini, bağımlılıklarını ve eşleşen adları değiştirir. Özgün paketleri, PDB'leri ve yayıncı bilgilerini kopyalamaz. İmzalı, native, gömülü kaynaklı veya özel derleme hedefleri taşıyan desteklenmeyen paketlerde işlem durur. DLL öznitelikleri ve varsayılan parametre değerleri de taranır. Çözülemeyen harici enum türleri dışa aktarımı engelleyebilir.
 
 nuget.org, api.nuget.org ve www.nuget.org kaynaklı paketlerin kimlikleri ve sürüm referansları korunur. Bu paketler yerel klasörde de bulunsa yeniden paketlenmez. Çıktının NuGet.Config dosyasında bu kimlikler nuget.org kaynağına, diğerleri ./_local kaynağına yönlendirilir. Özel HTTP kaynaklarından gelen desteklenen paketler önbellekteki arşivden anonimleştirilir. Özel bir sunucunun nuget.org aynası olması kaynağını değiştirmez. Genel paket adı maskeleme kurallarıyla çakışırsa işlem durur. Özgün NuGet.Config dosyasındaki kimlik bilgilerini paylaşmayın.
 
