@@ -82,4 +82,29 @@ public partial class PilotTests
         Assert.False(Directory.Exists(Output));
         Assert.False(Directory.Exists(State));
     }
+
+    [Fact]
+    public void SolutionImportIgnoresBuildFoldersButRejectsUnexpectedFiles()
+    {
+        var session=CreateSolutionSession();
+        foreach (var path in new[]{"Project/bin/Debug","Project/obj",".git/hooks",".vs"})
+        {
+            var folder=Directory.CreateDirectory(Path.Combine(Output,path));
+            File.WriteAllText(Path.Combine(folder.FullName,"Generated.cs"),"must not come back");
+        }
+        File.WriteAllText(Path.Combine(Output,"New.cs"),"class New {}");
+        var changes=Import.Plan(session,session.Solution!.Policy,Output,State,default);
+        Assert.Equal("New.cs",Assert.Single(changes).Path);
+        File.WriteAllText(Path.Combine(Output,"untrusted.dll"),"untrusted");
+        Assert.Throws<InvalidDataException>(()=>Import.Plan(session,session.Solution.Policy,Output,State,default));
+    }
+
+    [Fact]
+    public void IgnoredSolutionBuildFoldersCannotBeLinks()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var session=CreateSolutionSession();
+        Directory.CreateSymbolicLink(Path.Combine(Output,"obj"),Source);
+        Assert.Throws<InvalidDataException>(()=>Import.Plan(session,session.Solution!.Policy,Output,State,default));
+    }
 }
