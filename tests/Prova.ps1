@@ -1,7 +1,7 @@
 #requires -Version 5.1
 param([string]$ToolPath = (Join-Path $PSScriptRoot 'tool\codebleach.exe'))
 $ErrorActionPreference = 'Stop'
-# Exit codes below also cover two intentional rejections in PowerShell 7.
+# Exit codes below also cover three intentional rejections in PowerShell 7.
 $PSNativeCommandUseErrorActionPreference = $false
 $cli = $ToolPath
 if (-not (Test-Path -LiteralPath $cli -PathType Leaf)) { throw 'Once KURULUM.txt icindeki dotnet tool install komutunu calistirin.' }
@@ -18,7 +18,9 @@ $sln = Join-Path $src 'Acme.slnx'
 $project = '<Project><PropertyGroup><Company>FixtureCompany</Company><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>'
 [IO.File]::WriteAllText("$src\Web.csproj",$project)
 [IO.File]::WriteAllText("$src\Page.razor",'<a href="host.test/Probe">Label</a><p>Use node.test:8123/Canary here</p>')
-$flow = 'using Microsoft.Extensions.Configuration; class Flow { void Run(IConfiguration cfg) { var password = cfg["CanaryKey"]; int limit = 20; } }'
+$addresses = 'class Nodes { string[] values = ["192.0.2.21","192.0.2.22"]; int count = 7; }'
+[IO.File]::WriteAllText("$src\Nodes.cs",$addresses)
+$flow = "#nullable enable`n#region Config`n" + 'using Microsoft.Extensions.Configuration; class Flow { void Run(IConfiguration cfg) { var password = cfg["CanaryKey"]!; int limit = 20; } }' + "`n#endregion`n"
 [IO.File]::WriteAllText("$src\Flow.cs",$flow)
 $original = "class Worker {`n string password = `"PrivateExample`"; int Value => 1; string Label = `"`";`n int Local => 2;`n}"
 [IO.File]::WriteAllText("$src\Worker.cs",$original)
@@ -31,6 +33,8 @@ if ($LASTEXITCODE) { throw 'Test ciktisi uretilemedi' }
 if (Test-Path "$src\.git") { throw 'Git snapshot testi basarisiz' }
 $locked = @(& $cli solution-import $src $state $copy --list-locked)
 if ($LASTEXITCODE -or $locked -notcontains '"Blocked.cs"' -or $locked -contains '"Worker.cs"' -or $locked -contains '"Registry.cs"' -or $locked -contains '"Types.cs"') { throw 'Kilit denetimi basarisiz' }
+$nodes = [IO.File]::ReadAllText("$copy\Nodes.cs")
+if ($nodes.Contains('192.0.2.') -or [regex]::Matches($nodes,'\[::\]').Count -ne 2) { throw 'Koleksiyon maskelenmedi' }
 $cleanFlow = [IO.File]::ReadAllText("$copy\Flow.cs")
 if ($cleanFlow.Contains('CanaryKey') -or -not $cleanFlow.Contains('/*CB26_')) { throw 'Ifade izole edilmedi' }
 $masked = [IO.File]::ReadAllText("$copy\Worker.cs")
@@ -38,7 +42,7 @@ if ($masked.Contains('PrivateExample') -or -not $masked.Contains('password = ""'
 $json = & $cli solution-import $src $state $copy --readiness --diagnostics
 if ($LASTEXITCODE) { throw 'Gelistirme raporu alinamadi' }
 $report = $json | ConvertFrom-Json
-if ($report.format -ne 6 -or $report.buildVerified -or -not $report.requiresDryRun -or
+if ($report.format -ne 7 -or $report.diagnosticSummary.isolatedFiles -ne 1 -or $report.buildVerified -or -not $report.requiresDryRun -or
     $report.files.mode -notcontains 'package-reference-only' -or
     $report.files.mode -notcontains 'protected-expressions' -or
     $report.files.mode -notcontains 'protected-values' -or
@@ -63,6 +67,7 @@ try {
 Move-Item -LiteralPath $copy -Destination $usb
 [IO.File]::WriteAllText("$usb\Worker.cs",$masked.Replace('Value => 1','Value => 9'))
 [IO.File]::WriteAllText("$usb\Flow.cs",$cleanFlow.Replace('limit = 20','limit = 30'))
+[IO.File]::WriteAllText("$usb\Nodes.cs",$nodes.Replace('count = 7','count = 8'))
 $package = '<ItemGroup><PackageReference Include="Widgets" Version="1.0.0" /></ItemGroup>'
 [IO.File]::WriteAllText("$usb\Web.csproj",$cleanProject.Replace('</Project>', $package + '</Project>'))
 [IO.File]::WriteAllText("$usb\New.cs",'class New {}')
@@ -74,6 +79,7 @@ $digest = $preview[-1]
 & $cli solution-import $src $state $copy --approve $digest $review --diagnostics
 if ($LASTEXITCODE) { throw 'Geri donus basarisiz' }
 if ([IO.File]::ReadAllText("$review\Flow.cs") -cne $flow.Replace('limit = 20','limit = 30')) { throw 'Ifade geri donmedi' }
+if ([IO.File]::ReadAllText("$review\Nodes.cs") -cne $addresses.Replace('count = 7','count = 8')) { throw 'Koleksiyon geri donmedi' }
 $expected = $original.Replace('Local => 2','Local => 7').Replace('Value => 1','Value => 9')
 if ([IO.File]::ReadAllText("$review\Worker.cs") -cne $expected) { throw 'Birlestirme basarisiz' }
 if ([IO.File]::ReadAllText("$src\Worker.cs") -cne $original.Replace('Local => 2','Local => 7')) { throw 'Kaynak degisti' }
