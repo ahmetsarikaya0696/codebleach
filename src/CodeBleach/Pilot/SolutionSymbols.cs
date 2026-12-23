@@ -48,7 +48,7 @@ internal sealed class SolutionSymbols
         var models=new Dictionary<SyntaxTree,SemanticModel>();
         SemanticModel Get(SyntaxTree tree) => models.TryGetValue(tree,out var m) ? m :
             models[tree]=Model(owners[tree],tree);
-        var flow=new SensitiveFlow(Get,result,cancellation);
+        var flow=new SensitiveFlow(Get,result,cancellation,owners.Keys);
         foreach (var (path,entry) in trees)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -57,8 +57,7 @@ internal sealed class SolutionSymbols
             {
                 cancellation.ThrowIfCancellationRequested();
                 if (!Scanner.HasSensitiveTarget(expression)) continue;
-                if (expression is InvocationExpressionSyntax or IdentifierNameSyntax or MemberAccessExpressionSyntax)
-                    flow.Trace(expression);
+                if (expression is not LiteralExpressionSyntax) flow.Trace(expression);
                 if (expression is not (IdentifierNameSyntax or MemberAccessExpressionSyntax)) continue;
                 // Retain the previous inventory-wide constant check as an extra
                 // deny-only pass even for unsupported project references.

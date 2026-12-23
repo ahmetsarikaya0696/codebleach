@@ -8,8 +8,11 @@ namespace CodeBleach.Pilot;
 // Propagate only towards possible secret sources. This pass never authorizes
 // a runtime-read exemption. A visited set terminates recursive call graphs.
 internal sealed class SensitiveFlow(Func<SyntaxTree,SemanticModel> bind,
-    Dictionary<SyntaxTree,HashSet<TextSpan>> result,CancellationToken ct)
+    Dictionary<SyntaxTree,HashSet<TextSpan>> result,CancellationToken ct,IEnumerable<SyntaxTree> trees)
 {
+    readonly FlowDefinitions definitions=new(ct);
+    readonly FlowCallers callers=new(trees,bind,ct);
+    readonly HashSet<ISymbol> tracedParameters=new(SymbolEqualityComparer.Default);
     readonly HashSet<(SyntaxTree,TextSpan)> visited=[];
     readonly Queue<ExpressionSyntax> pending=new();
 
@@ -29,11 +32,22 @@ internal sealed class SensitiveFlow(Func<SyntaxTree,SemanticModel> bind,
                 spans.Add(e.Span);
                 continue;
             }
+            if (e is BaseObjectCreationExpressionSyntax creation)
+            {
+                if (creation.ArgumentList is {} arguments)
+                    foreach (var arg in arguments.Arguments) pending.Enqueue(arg.Expression);
+                if (creation.Initializer is {} init)
+                    foreach (var entry in init.Expressions) pending.Enqueue(entry);
+                continue;
+            }
             if (e is InvocationExpressionSyntax call)
             {
-                if (model.GetSymbolInfo(call,ct).Symbol is not IMethodSymbol method ||
-                    method.DeclaringSyntaxReferences.Length==0) continue;
+                var method=model.GetSymbolInfo(call,ct).Symbol as IMethodSymbol;
+                if (call.Expression is MemberAccessExpressionSyntax receiver) pending.Enqueue(receiver.Expression);
+                if (method!=null && CSharpSemantics.RuntimeRead(model,call) &&
+                    method.Name is "GetEnvironmentVariable" or "GetSection") continue;
                 foreach (var arg in call.ArgumentList.Arguments) pending.Enqueue(arg.Expression);
+                if (method==null) continue;
                 foreach (var location in method.DeclaringSyntaxReferences)
                     if (location.GetSyntax(ct) is MethodDeclarationSyntax declaration)
                     {
@@ -47,6 +61,10 @@ internal sealed class SensitiveFlow(Func<SyntaxTree,SemanticModel> bind,
             if (e is IdentifierNameSyntax or MemberAccessExpressionSyntax)
             {
                 var symbol=model.GetSymbolInfo(e,ct).Symbol;
+                if (symbol is ILocalSymbol or IParameterSymbol)
+                    definitions.Enqueue(model,e,symbol,pending);
+                if (symbol is IParameterSymbol parameter && tracedParameters.Add(parameter))
+                    callers.Enqueue(parameter,pending);
                 if (symbol is not (ILocalSymbol or IFieldSymbol or IPropertySymbol)) continue;
                 foreach (var location in symbol.DeclaringSyntaxReferences)
                     switch (location.GetSyntax(ct))
@@ -55,10 +73,21 @@ internal sealed class SensitiveFlow(Func<SyntaxTree,SemanticModel> bind,
                         case PropertyDeclarationSyntax property:
                             if (property.ExpressionBody!=null) pending.Enqueue(property.ExpressionBody.Expression);
                             if (property.Initializer!=null) pending.Enqueue(property.Initializer.Value);
+                            if (property.AccessorList is {} accessors)
+                                foreach (var getter in accessors.Accessors.Where(a=>a.IsKind(SyntaxKind.GetAccessorDeclaration)))
+                                {
+                                    if (getter.ExpressionBody!=null) pending.Enqueue(getter.ExpressionBody.Expression);
+                                    if (getter.Body!=null)
+                                        foreach (var ret in getter.Body.DescendantNodes().OfType<ReturnStatementSyntax>())
+                                            if (ret.Expression!=null) pending.Enqueue(ret.Expression);
+                                }
                             break;
                     }
                 continue;
             }
+            if (e is AssignmentExpressionSyntax assignment) pending.Enqueue(assignment.Right);
+            if (e is TupleExpressionSyntax tuple)
+                foreach (var arg in tuple.Arguments) pending.Enqueue(arg.Expression);
             if (e is ParenthesizedExpressionSyntax or CastExpressionSyntax or ConditionalExpressionSyntax or
                 BinaryExpressionSyntax or PostfixUnaryExpressionSyntax or AwaitExpressionSyntax)
                 foreach (var child in e.ChildNodes().OfType<ExpressionSyntax>()) pending.Enqueue(child);
