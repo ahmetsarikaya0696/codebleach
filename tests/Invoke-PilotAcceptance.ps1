@@ -35,7 +35,11 @@ function Assert-PilotResults([string]$Path) {
         'OnlyExplicitReviewStubsTheNestedSourceFlaggedByGitleaks','GitleaksFindingInProjectBlocksTheEntireReviewCopy',
         'FinalAuditRequiresConsistentScannerExitAndKnownCanonicalFiles','FinalAuditRejectsTamperingEvenWhenFileCountIsUnchanged',
         'LargeSnapshotRoundTripPreservesSourceAndConcurrentEdits','SnapshotAcceptsIgnoredFilesThatPreventProtectedGitExport',
-        'SnapshotConflictsOnSameLineAndRejectsStaleApply','SnapshotPreservesMappedHostsOnOtherLines')
+        'SnapshotConflictsOnSameLineAndRejectsStaleApply','SnapshotPreservesMappedHostsOnOtherLines',
+        'WrongUsbCopyIsRejectedEvenWhenAllSourceAndPackageNamesMatch',
+        'SnapshotReviewIsPrivateAndLeavesReadOnlyOriginalUntouched',
+        'ReturnedSecretsRejectBothPreviewAndApprovalWithoutExposingValues',
+        'SnapshotRejectsDuplicatePlaceholdersWithDifferentEndings')
     foreach ($name in $required) {
         $hits = @($rows | Where-Object { $_.testName.EndsWith(".$name") })
         if ($hits.Count -ne 1) { throw "Missing or duplicate result for $name" }
@@ -74,7 +78,7 @@ try {
     Write-Host "Local test results in $lab"
     $config = Join-Path $lab 'offline.config'
     '<configuration><packageSources><clear /></packageSources></configuration>' | Set-Content $config -Encoding utf8
-    $version = '2.5.0-pilot.21'
+    $version = '2.5.0-pilot.22'
     Invoke-PilotDotNet build CodeBleach.slnx --no-restore -c Release '-m:1'
     Invoke-PilotDotNet build tests/PilotValidation --no-restore -c Release '-m:1'
     Invoke-PilotDotNet pack src/CodeBleach --no-build -c Release -o "$lab/packages" "-p:PackageVersion=$version" '-m:1'
@@ -83,6 +87,11 @@ try {
     $env:CODEBLEACH_TOOL = (Get-Item -LiteralPath "$lab/tool/$tool").FullName
     Invoke-PilotDotNet test tests/CodeBleach.IntegrationTests --no-build -c Release '-m:1' --filter 'FullyQualifiedName~Pilot|FullyQualifiedName~Solution|FullyQualifiedName~PackageMetadataTests' --results-directory $lab --logger 'trx;LogFileName=pilot.trx'
     Assert-PilotResults "$lab/pilot.trx"
+    if ($IsWindows) {
+        Assert-PilotIsolation
+        & "$PSScriptRoot/Prova.ps1" -ToolPath $env:CODEBLEACH_TOOL
+        if ($LASTEXITCODE) { throw 'Installed snapshot probe failed' }
+    }
     $runner = 'tests/PilotValidation/bin/Release/net10.0/PilotValidation.dll'
     if ($strict) { Invoke-PilotDotNet $runner } else { Invoke-PilotDotNet $runner --rehearsal }
     Assert-PilotIsolation
