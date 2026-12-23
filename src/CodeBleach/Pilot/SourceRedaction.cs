@@ -94,7 +94,10 @@ internal static class SourceRedaction
         var ext=Path.GetExtension(file.Path).ToLowerInvariant();
         if (ext is not (".cs" or ".ps1" or ".js" or ".ts" or ".cshtml" or ".razor" or ".json" or ".txt" or ".md" or ".html" or ".hbs" or ".handlebars" or ".scss" or ".css"))
             return text;
-        if (!Scanner.Sensitive.IsMatch(text) || text.Contains("PRIVATE KEY",StringComparison.OrdinalIgnoreCase)) return text;
+        if (text.Contains("PRIVATE KEY",StringComparison.OrdinalIgnoreCase)) return text;
+        if (ext!=".ps1" && text.Contains("://",StringComparison.Ordinal))
+            text=ReviewEndpoints.Replace(text);
+        if (!Scanner.Sensitive.IsMatch(text)) return text;
         if (ext==".ps1") return PowerShellSetting.Replace(text,"# CodeBleach removed a local setting");
         if (ext==".cs") return CSharp(text,ct);
         if (ext is ".js" or ".ts" or ".json" or ".cshtml" or ".razor")

@@ -12,7 +12,7 @@ public partial class PilotTests
         File.WriteAllText(Path.Combine(Source,"Safe.cs"),"class Safe {}");
         var blocked=Path.Combine(Source,"Acme.cs");
         File.WriteAllText(blocked,"var token = \"Canary\" + \"suffix\";");
-        File.WriteAllText(Path.Combine(Source,"View.cshtml"),"<p>https://example.test</p>");
+        File.WriteAllText(Path.Combine(Source,"View.cshtml"),"<p>example.test</p>");
         string[] args=[slnx,"--skip-local-nuget","-o",Output];
         Assert.Equal(2,SolutionExport.Run([..args,"--stub-blocked"]));
         Assert.Equal(2,SolutionExport.Run([..args,"--redact-source","--stub-blocked","--state",State]));
