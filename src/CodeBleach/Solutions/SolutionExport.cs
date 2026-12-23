@@ -285,7 +285,7 @@ public static class SolutionExport
                     var local=Path.Combine(stage,"_local");
                     if (Directory.Exists(local)) throw new InvalidDataException();
                     Directory.CreateDirectory(local);
-                    var hashes=new Dictionary<string,string>();
+                    var hashes=new Dictionary<string,string>(StringComparer.Ordinal);
                     foreach (var pkg in packages.Selected)
                     {
                         var path=ManagedPackage.Write(pkg,local,mask,rules,ct);
@@ -293,7 +293,7 @@ public static class SolutionExport
                         if (rebuilt.Id!=mask.Encode(pkg.Id) || rebuilt.Version!=pkg.Version ||
                             !rebuilt.Children().SequenceEqual(pkg.Children().Select(c=>(mask.Encode(c.Id),c.Range))))
                             throw new InvalidDataException();
-                        hashes.Add(path,Ledger.Hash(File.ReadAllBytes(path)));
+                        hashes.Add("_local/"+Path.GetFileName(path),Ledger.Hash(File.ReadAllBytes(path)));
                     }
                     string config=Path.Combine(stage,"NuGet.Config");
                     var sources=new XElement("packageSources",new XElement("clear"),
@@ -311,17 +311,18 @@ public static class SolutionExport
                                     new XElement("package",new XAttribute("pattern",id))))));
                     }
                     File.WriteAllText(config,configuration.ToString());
-                    hashes.Add(config,Ledger.Hash(File.ReadAllBytes(config)));
-                    var generated=state==null ? null : hashes.ToDictionary(
-                        pair=>Path.GetRelativePath(stage,pair.Key).Replace('\\','/'),pair=>pair.Value);
-                    foreach (var item in masked) hashes.Add(Inventory.Resolve(stage,item.Path),Ledger.Hash(item.Bytes));
-                    step="final audit";
+                    hashes.Add("NuGet.Config",Ledger.Hash(File.ReadAllBytes(config)));
+                    var generated=state==null ? null : new Dictionary<string,string>(hashes,StringComparer.Ordinal);
+                    // Use ledger-relative keys for every entry, including packages and generated settings.
+                    foreach (var stamp in book.Files) hashes.Add(stamp.Mask,stamp.ExportHash);
+                    step="final audit (Gitleaks)";
                     ProcessRunner.Run(stageRoot,scanner,"dir","--redact","--no-banner","--exit-code","1",stage);
-                    var disk=Directory.GetFiles(stage,"*",SearchOption.AllDirectories);
-                    if (disk.Length!=hashes.Count || disk.Any(p=>!hashes.TryGetValue(p,out var hash) ||
-                        Ledger.Hash(File.ReadAllBytes(p))!=hash)) throw new InvalidDataException();
+                    step="final audit (file integrity)";
+                    SolutionAudit.VerifyFiles(stage,hashes,ct);
+                    step="final audit (solution references)";
                     var check=new SolutionGraph(Inventory.Resolve(stage,mask.Encode(graph.Entry)),stage,skipLocalNuget);
-                    if (check.Projects.Count!=graph.Projects.Count) throw new InvalidDataException();
+                    if (!check.Projects.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(graph.Projects.Select(mask.Encode)))
+                        throw Inventory.Failure("STAGED_PROJECT_MISMATCH",check.Entry);
                     if (state!=null)
                     {
                         step="protected solution record";
@@ -333,6 +334,7 @@ public static class SolutionExport
                         if (Import.Plan(stored,stored.Solution!.Policy,stage,state,ct).Count!=0)
                             throw new InvalidDataException();
                     }
+                    step="output publication";
                 },ct);
             }
             catch

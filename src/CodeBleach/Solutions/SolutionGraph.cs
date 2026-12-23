@@ -58,7 +58,8 @@ public sealed class SolutionGraph
     {
         string path=Path.GetRelativePath(Root,full).Replace('\\','/');
         string resolved=Inventory.Resolve(Root,path);
-        if (!File.Exists(resolved) || new FileInfo(resolved).Length > 4194304) throw new InvalidDataException();
+        if (!File.Exists(resolved)) throw Inventory.Failure("MISSING_REFERENCE",path);
+        if (new FileInfo(resolved).Length > 4194304) throw Inventory.Failure("REFERENCE_TOO_LARGE",path);
         required.Add(path);
         return path;
     }
