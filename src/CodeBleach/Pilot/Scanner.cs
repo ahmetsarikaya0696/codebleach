@@ -105,6 +105,13 @@ public static class Scanner
             creation.ArgumentList?.Arguments.Count==0 && creation.Initializer==null) return true;
         if (value is IdentifierNameSyntax identifier && identifier.Identifier.ValueText is "ct" or "fullName" or "adSoyad") return true;
         if (value is AwaitExpressionSyntax awaited) value=awaited.Expression;
+        if (value is ElementAccessExpressionSyntax access &&
+            access.Expression is MemberAccessExpressionSyntax member &&
+            member.Name.Identifier.ValueText is "Headers" or "Cookies" or "Form" &&
+            access.ArgumentList.Arguments.Count==1 &&
+            access.ArgumentList.Arguments[0].Expression is LiteralExpressionSyntax key &&
+            key.Token.ValueText is "Authorization" or "RequestVerificationToken" or "__RequestVerificationToken"
+                or "access_token" or "refresh_token" or "Password") return true;
         if (value is not (InvocationExpressionSyntax or MemberAccessExpressionSyntax or IdentifierNameSyntax
             or ConditionalAccessExpressionSyntax)) return false;
         if (value.DescendantNodesAndSelf().Any(n=>n is LiteralExpressionSyntax or InterpolatedStringExpressionSyntax))

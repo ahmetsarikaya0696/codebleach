@@ -14,6 +14,13 @@ internal static class SourcePatterns
     static readonly Regex Cancellation=Pattern("""
         (?:new\s+CancellationTokenSource\(\)|(?:_?[a-zA-Z_]\w*\??\.)+(?:Token|RequestAborted)|CancellationToken\.None|cancellationToken|ct)[ \t]*(?=[;,)}])
         """);
+    static readonly Regex TokenRead=Pattern("""
+        (?:(?:await\s+)?(?:[a-zA-Z_]\w*\??\.)*(?:(?:[Gg]et)?(?:[Vv]erification|[Aa]nti[Ff]orgery|[Rr]equestVerification|[Aa]ccess|[Rr]efresh|[Cc]srf|[Cc]ancellation|[Jj]wt)?[Tt]oken(?:Async)?)(?:\((?:[a-zA-Z_]\w*(?:\.\w+)*)?\))?|\$\(["']#__RequestVerificationToken["']\)\.val\(\))[ \t]*(?=[;,})])
+        """);
+    static readonly Regex PasswordRead=Pattern("""
+        (?:(?:[a-zA-Z_]\w*\.)*(?:[Gg]etPassword|[Gg]eneratePassword|[Gg]etPasswordAsync)\(\)|\$\(["']#[a-zA-Z_]*[Pp]assword["']\)\.val\(\))[ \t]*(?=[;,})])
+        """);
+
     static readonly Regex Validation=Pattern("""
         \{\s*(?:validators|notEmpty|required)\s*:\s*\{
         """);
@@ -23,10 +30,10 @@ internal static class SourcePatterns
         if (extension is not (".cshtml" or ".razor" or ".js" or ".ts")) return false;
         if (key.EndsWith("token",StringComparison.OrdinalIgnoreCase))
         {
-            if (RequestToken.IsMatch(line,op+1)) return true;
+            if (RequestToken.IsMatch(line,op+1) || TokenRead.IsMatch(line,op+1)) return true;
             if ((extension is ".cshtml" or ".razor") && Cancellation.IsMatch(line,op+1)) return true;
         }
-        return line[op]==':' && key.EndsWith("password",StringComparison.OrdinalIgnoreCase)
-            && Validation.IsMatch(line,op+1);
+        return key.EndsWith("password",StringComparison.OrdinalIgnoreCase) &&
+            (PasswordRead.IsMatch(line,op+1) || line[op]==':' && Validation.IsMatch(line,op+1));
     }
 }
