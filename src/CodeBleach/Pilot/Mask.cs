@@ -38,7 +38,7 @@ public sealed class Mask
         return plain;
     }
 
-    public static (Ledger Record, Item[] Files) Prepare(string source, string commit, Rules rules, List<Item> files, CancellationToken ct = default, Action<string,string?,int>? report = null)
+    public static (Ledger Record, Item[] Files) Prepare(string source, string commit, Rules rules, List<Item> files, CancellationToken ct = default, Action<string,string?,int>? report = null, Action<string>? shape = null)
     {
         InvalidDataException Fail(string reason,string? path=null)
         {
@@ -104,6 +104,7 @@ public sealed class Mask
             if (hit!=null)
             {
                 if (report==null) throw new InvalidDataException();
+                shape?.Invoke(hit.Shape ?? "unknown");
                 report(hit.Category ?? hit.Rule,item.Path,hit.Line);
                 blocked=true;
                 continue;
