@@ -42,7 +42,8 @@ internal static class SourceRedaction
         return Scanner.Sensitive.Matches(prefix).Any(m=>m.Groups["assignment"].Success && m.Index+m.Length==prefix.Length);
     }
 
-    static string CSharp(Item file,CancellationToken ct,bool contextual=false,SolutionSymbols? symbols=null,Dictionary<string,ExpressionSlot[]>? slots=null)
+    static string CSharp(Item file,CancellationToken ct,bool contextual=false,SolutionSymbols? symbols=null,Dictionary<string,ExpressionSlot[]>? slots=null,
+        Dictionary<string,Dictionary<string,int>>? isolation=null)
     {
         string text=file.Text;
         var source=SourceText.From(text);
@@ -106,9 +107,13 @@ internal static class SourceRedaction
             var cleaned=Contacts(contextual ? ReviewEndpoints.Comment(comment) : comment);
             if (comment!=cleaned) edits.Add(new(trivia.FullSpan,cleaned));
         }
+        if (slots!=null && contextual && projectModel==null && isolation!=null)
+            isolation[file.Path]=new() { ["model-unavailable"]=1 };
         if (slots!=null && contextual && projectModel is {} bound)
         {
-            var isolated=ExpressionIsolation.Collect(bound,root,ct);
+            var decisions=isolation==null ? null : new Dictionary<string,int>();
+            var isolated=ExpressionIsolation.Collect(bound,root,ct,decisions);
+            if (decisions is {Count:>0}) isolation![file.Path]=decisions;
             if (isolated.Length>0)
             {
                 foreach (var slot in isolated)
@@ -137,14 +142,15 @@ internal static class SourceRedaction
         ^(?<key>[ \t]*\$(?:server|connectionString|password|token)[ \t]*=[ \t]*)(?<q>["'])(?:[^"'$\r\n`]*?)\k<q>(?=[ \t]*;?[ \t]*\r?$)
         """,RegexOptions.Multiline|RegexOptions.CultureInvariant|RegexOptions.IgnoreCase,TimeSpan.FromSeconds(1));
 
-    internal static string Apply(Item file,CancellationToken ct,bool contextual=false,SolutionSymbols? symbols=null,Dictionary<string,ExpressionSlot[]>? slots=null)
+    internal static string Apply(Item file,CancellationToken ct,bool contextual=false,SolutionSymbols? symbols=null,Dictionary<string,ExpressionSlot[]>? slots=null,
+        Dictionary<string,Dictionary<string,int>>? isolation=null)
     {
         string text=file.Text;
         var ext=Path.GetExtension(file.Path).ToLowerInvariant();
         if (ext is not (".cs" or ".ps1" or ".js" or ".ts" or ".cshtml" or ".razor" or ".json" or ".txt" or ".md" or ".html" or ".hbs" or ".handlebars" or ".scss" or ".css"))
             return text;
         if (text.Contains("PRIVATE KEY",StringComparison.OrdinalIgnoreCase)) return text;
-        if (contextual && ext==".cs") return CSharp(file,ct,true,symbols,slots);
+        if (contextual && ext==".cs") return CSharp(file,ct,true,symbols,slots,isolation);
         if (contextual && ext is ".razor" or ".cshtml")
             text=RazorRedaction.Apply(file,ct);
         else if (ext!=".ps1" && text.Contains("://",StringComparison.Ordinal))
