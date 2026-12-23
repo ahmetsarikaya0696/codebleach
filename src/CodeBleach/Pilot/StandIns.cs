@@ -23,7 +23,7 @@ internal static class StandIns
     {
         book.Solution?.VerifyGenerated(root,ct);
         var files = Inventory.Read(root, ct, rejectEmptyDirectories: true,
-            include: book.Solution==null ? null : (path,_)=>path is not ("NuGet.Config" or "_local"));
+            include: book.Solution==null ? null : book.Solution.IncludeReturnedEntry);
         var locked = book.Files.Where(f => f.Synthetic).ToDictionary(f => f.Mask);
         for (int i = 0; i < files.Count; i++)
         {

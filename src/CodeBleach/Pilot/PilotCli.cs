@@ -43,7 +43,7 @@ public static class PilotCli
                         Console.WriteLine(JsonSerializer.Serialize(path));
                     return 0;
                 }
-                return Import.Review(session,session.Solution!.Policy,vault,directory,args[4..],stop.Token);
+                return Import.Review(session,session.Solution!.Policy,vault,directory,args[4..],stop.Token,diagnostics);
             }
             if (args is [_, "--help"])
             {

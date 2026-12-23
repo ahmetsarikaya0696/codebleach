@@ -150,14 +150,26 @@ public static class Import
         return Review(Ledger.Load(state,output,source,rules),rules,state,output,args[5..],ct);
     }
 
-    public static int Review(Ledger book,Rules rules,string state,string output,string[] options,CancellationToken ct)
+    internal static string ApprovalDigest(Ledger book,string head,List<Change> changes)
+    {
+        // Preserve the legacy git digest. Snapshot approval is specific to one
+        // source, one export and the exact planned operations, including deletions.
+        if (book.Snapshot==null)
+            return Ledger.Hash(JsonSerializer.SerializeToUtf8Bytes(new {head,changes}));
+        var operations=changes.Select(c=>new { c.Kind,c.Path,c.ExpectedHash,
+            contentHash=c.Content==null ? null : Ledger.Hash(c.Content) });
+        var session=book.Solution!.Generated.GetValueOrDefault(SolutionProof.SessionFile);
+        return Ledger.Hash(JsonSerializer.SerializeToUtf8Bytes(new { book.Source,book.RulesHash,session,operations }));
+    }
+
+    public static int Review(Ledger book,Rules rules,string state,string output,string[] options,CancellationToken ct,bool diagnostics=false)
     {
         if (options is not (["--dry-run"] or ["--approve",_,_] or ["--approve",_,_,"--allow-delete"])) return 2;
         var source=book.Source;
         var head=book.Snapshot==null ? CleanHead(source) : book.Commit;
         if (book.Snapshot==null) Git(source,"merge-base","--is-ancestor",book.Commit,head);
         var changes=Plan(book,rules,output,state,ct);
-        var digest=Ledger.Hash(JsonSerializer.SerializeToUtf8Bytes(new {head,changes}));
+        var digest=ApprovalDigest(book,head,changes);
         int index=0;
         foreach (var c in changes)
         {
@@ -168,10 +180,14 @@ public static class Import
                 _ => "source"
             };
             Console.WriteLine($"F{++index:D5} {c.Kind} {category}");
+            if (diagnostics) Console.Error.WriteLine($"Review path (local only): {JsonSerializer.Serialize(c.Path)}");
         }
         Console.WriteLine(digest);
-        if (options[0]=="--dry-run" || changes.Count==0) return 0;
-        if (digest!=options[1] || changes.Any(c => c.Content==null) && options.Length!=4) return 1;
+        if (options[0]=="--dry-run") return 0;
+        if (digest!=options[1]) { Console.Error.WriteLine("STALE_APPROVAL"); return 1; }
+        if (changes.Count==0) { Console.Error.WriteLine("NO_CHANGES_TO_APPLY"); return 1; }
+        if (changes.Any(c => c.Content==null) && options.Length!=4)
+        { Console.Error.WriteLine("DELETE_APPROVAL_REQUIRED"); return 1; }
         string review=Inventory.Root(options[2]);
         Inventory.Separate(source,state,output,review);
         if (book.Snapshot!=null)

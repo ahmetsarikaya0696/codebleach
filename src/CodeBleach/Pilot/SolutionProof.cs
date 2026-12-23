@@ -6,6 +6,24 @@ namespace CodeBleach.Pilot;
 // Only the protected local ledger knows the original names and the generated-file hashes.
 public sealed record SolutionProof(Rules Policy, Dictionary<string,string> Generated)
 {
+    // Public correlation marker only. The authenticated hash stays in the local
+    // DPAPI ledger. It catches accidentally returning another project's USB copy.
+    internal const string SessionFile="CodeBleach.Session.json";
+
+    internal static void WriteSessionMarker(string stage,Dictionary<string,string> hashes)
+    {
+        if (Directory.EnumerateFileSystemEntries(stage).Any(entry =>
+            string.Equals(Path.GetFileName(entry),SessionFile,StringComparison.OrdinalIgnoreCase)))
+            throw Inventory.Failure("RESERVED_SESSION_PATH",SessionFile);
+        var payload=System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new { session=Guid.NewGuid() });
+        using var stream=File.Open(Inventory.Resolve(stage,SessionFile),FileMode.CreateNew,FileAccess.Write,FileShare.None);
+        stream.Write(payload);
+        hashes.Add(SessionFile,Ledger.Hash(payload));
+    }
+
+    internal bool IncludeReturnedEntry(string path,bool directory) =>
+        path is not ("NuGet.Config" or "_local") && !(path==SessionFile && Generated.ContainsKey(SessionFile));
+
     public static Ledger Capture(Ledger book, Rules rules, string stage, string state,
         IReadOnlyDictionary<string,string> originals, Dictionary<string,string> generated, CancellationToken ct, bool snapshot=false)
     {
@@ -70,6 +88,16 @@ public sealed record SolutionProof(Rules Policy, Dictionary<string,string> Gener
         var local=Inventory.Root(Path.Combine(output,"_local"));
         if (!Generated.ContainsKey("NuGet.Config")) throw new InvalidDataException();
         var paths=new HashSet<string>(StringComparer.Ordinal) { "NuGet.Config" };
+        // Existing v2/v3 sessions without a marker remain readable.
+        if (Generated.TryGetValue(SessionFile,out var expected))
+        {
+            var marker=Inventory.Resolve(output,SessionFile);
+            if (!File.Exists(marker)) throw Inventory.Failure("SESSION_MARKER_MISSING",SessionFile);
+            using var input=File.OpenRead(marker);
+            if (input.Length>128 || Convert.ToHexString(SHA256.HashData(input))!=expected)
+                throw Inventory.Failure("SESSION_MARKER_MISMATCH",SessionFile);
+            paths.Add(SessionFile);
+        }
         // Git does not transport an empty _local directory. Root already rejected links/files.
         if (Directory.Exists(local))
         foreach (var entry in new DirectoryInfo(local).EnumerateFileSystemInfos())

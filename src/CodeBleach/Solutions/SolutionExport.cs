@@ -321,6 +321,7 @@ public static class SolutionExport
                     }
                     File.WriteAllText(config,configuration.ToString());
                     hashes.Add("NuGet.Config",Ledger.Hash(File.ReadAllBytes(config)));
+                    if (snapshot) SolutionProof.WriteSessionMarker(stage,hashes);
                     var generated=state==null ? null : new Dictionary<string,string>(hashes,StringComparer.Ordinal);
                     // Use ledger-relative keys for every entry, including packages and generated settings.
                     foreach (var stamp in book.Files) hashes.Add(stamp.Mask,stamp.ExportHash);
