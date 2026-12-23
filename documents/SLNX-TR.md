@@ -75,3 +75,9 @@ Yalnızca güvendiğiniz kod için çıktı klasöründe doğrulayın
     dotnet test --no-build
 
 Otomatik tarama anonimlik garantisi vermez. Paylaşmadan önce kaynakları, yerel paketleri, kalan özel adları ve dağıtım izinlerini inceleyin. Yansıma ve metinle yapılan çağrıları özellikle test edin.
+
+## Dosya envanteri hataları
+
+Hata kodu varsayılan olarak gösterilir. --diagnostics eklerseniz göreli dosya yolunu yerel konsolda görürsünüz. Yolu paylaşmayın. INVALID_UTF8 veya CONTROL_CHARACTER için önce dosyanın metin olduğundan emin olun. TOTAL_OVER_128_MIB toplam sınırdır, gösterilen dosya yalnızca sınırın aşıldığı noktadır.
+
+Tek yönlü --skip-local-nuget modunda gereksiz bir dosyayı veya klasörü --exclude 'Web/wwwroot/vendor' ile dışarıda bırakabilirsiniz. Yol kaynak köküne göre tam yazılmalıdır. Birden çok yol için seçeneği tekrarlayın. Bu seçenek --state ile kullanılamaz. Açıkça başvurulan zorunlu dosyalar dışlanamaz. Eksik dosyalar derleme ve uygulama davranışını etkileyebilir.

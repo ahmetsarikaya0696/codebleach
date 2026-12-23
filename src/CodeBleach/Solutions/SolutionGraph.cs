@@ -184,10 +184,21 @@ public sealed class SolutionGraph
         }
     }
 
-    public List<Item> Read(CancellationToken ct=default)
+    public List<Item> Read(CancellationToken ct=default,IEnumerable<string>? exclude=null)
     {
+        var omitted=new HashSet<string>(StringComparer.Ordinal);
+        foreach (var raw in exclude ?? [])
+        {
+            string relative=raw.Replace('\\','/').TrimEnd('/');
+            if (!SkipLocalNuget || relative.Split('/').Any(part=>part is "" or "." or ".." || part.Contains(':')))
+                throw Inventory.Failure("INVALID_EXCLUSION",relative);
+            if (required.Any(f=>IgnoreCase.Equals(relative,f) || f.StartsWith(relative+"/",StringComparison.OrdinalIgnoreCase)))
+                throw Inventory.Failure("REQUIRED_REFERENCE",relative);
+            omitted.Add(relative);
+        }
         bool Include(string path,bool directory)
         {
+            if (omitted.Remove(path)) return false;
             if (required.Contains(path)) return true;
             if (directory && required.Any(f=>f.StartsWith(path+"/",StringComparison.OrdinalIgnoreCase))) return true;
             if (path.EndsWith(".nupkg",StringComparison.OrdinalIgnoreCase) ||
@@ -203,7 +214,9 @@ public sealed class SolutionGraph
             return folders.Any(f=>path.StartsWith(f,StringComparison.OrdinalIgnoreCase));
         }
         var files=Inventory.Read(Root,ct,include:Include);
-        if (!required.IsSubsetOf(files.Select(f=>f.Path))) throw new InvalidDataException();
+        if (omitted.Count>0) throw Inventory.Failure("EXCLUSION_NOT_FOUND",omitted.First());
+        var missing=required.Except(files.Select(f=>f.Path),IgnoreCase).FirstOrDefault();
+        if (missing!=null) throw Inventory.Failure("MISSING_REFERENCE",missing);
         return files;
     }
 }

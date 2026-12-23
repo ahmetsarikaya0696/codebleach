@@ -7,7 +7,7 @@ namespace CodeBleach.Solutions;
 
 public static class SolutionExport
 {
-    const string Usage="codebleach <solution.slnx> [-o <new-directory>] [--rules <json>] [--root <source-root>] [--feed <local-directory> | --skip-local-nuget] [--gitleaks <executable>] [--state <private-directory>]";
+    const string Usage="codebleach <solution.slnx> [-o <new-directory>] [--rules <json>] [--root <source-root>] [--feed <local-directory> | --skip-local-nuget] [--gitleaks <executable>] [--state <private-directory>] [--diagnostics] [--exclude <relative-path>]";
     static readonly HashSet<string> FrameworkNames=new(StringComparer.OrdinalIgnoreCase)
         {"System","Microsoft","App","Client","Web","Api","Server","Shared","Tests","Solution","Core","Common","Library","Test","Services","Domain","Data","Program","Application","Infrastructure","Blazor","Model","Models","Service","Project","Sample"};
 
@@ -18,15 +18,17 @@ public static class SolutionExport
         string? output=null,root=null,rulesPath=null,state=null;
         string? scanner=Environment.GetEnvironmentVariable("CODEBLEACH_GITLEAKS");
         var feeds=new List<string>();
-        bool skipLocalNuget=false;
+        var exclude=new List<string>();
+        bool diagnostics=false,skipLocalNuget=false;
         for (int i=1;i<args.Length;i++)
         {
+            if (args[i]=="--diagnostics") { diagnostics=true; continue; }
             if (args[i]=="--skip-local-nuget")
             {
                 skipLocalNuget=true;
                 continue;
             }
-            if (i+1>=args.Length || args[i+1]=="--skip-local-nuget")
+            if (i+1>=args.Length || args[i+1].StartsWith("--",StringComparison.Ordinal))
             {
                 Console.Error.WriteLine(Usage);
                 return 2;
@@ -37,11 +39,17 @@ public static class SolutionExport
                 case "--state": state=args[i+1]; break;
                 case "--root": root=args[i+1]; break;
                 case "--rules": rulesPath=args[i+1]; break;
+                case "--exclude": exclude.Add(args[i+1]); break;
                 case "--feed": feeds.Add(args[i+1]); break;
                 case "--gitleaks": scanner=args[i+1]; break;
                 default: Console.Error.WriteLine(Usage); return 2;
             }
             i++;
+        }
+        if (exclude.Count>0 && (!skipLocalNuget || state!=null))
+        {
+            Console.Error.WriteLine("--exclude requires --skip-local-nuget and cannot be combined with --state.");
+            return 2;
         }
         if (skipLocalNuget && feeds.Count!=0)
         {
@@ -110,7 +118,13 @@ public static class SolutionExport
             if (names.Count==0) names.Add(Path.GetFileNameWithoutExtension(graph.Entry));
             var rules=input with { Names=names.Order(StringComparer.Ordinal).ToArray() };
             step="input inventory";
-            var files=graph.Read(ct).Where(i=>i.Decision!="excluded" || rules.Images?.Contains(i.Path)==true).ToList();
+            var files=graph.Read(ct,exclude).Where(i=>i.Decision!="excluded" || rules.Images?.Contains(i.Path)==true).ToList();
+            foreach (var item in files.Where(f=>f.Decision=="unsupported-or-large"))
+            {
+                bool large=new FileInfo(Inventory.Resolve(graph.Root,item.Path)).Length>4*1024*1024;
+                throw Inventory.Failure(large ? "FILE_OVER_4_MIB" : "UNSUPPORTED_TYPE",item.Path);
+            }
+            step="project settings";
             // Never propagate deployment settings or local launch profiles by default.
             // An explicit per-file stub can preserve a reviewed application contract.
             var originals=new Dictionary<string,string>();
@@ -229,6 +243,7 @@ public static class SolutionExport
             }
             finally { if (Directory.Exists(stageRoot)) Directory.Delete(stageRoot,true); }
             if (skipLocalNuget) Console.WriteLine("Source review only. NuGet resolution skipped. Check private package names before sharing. Restore may require extra packages.");
+            if (exclude.Count>0) Console.WriteLine($"Explicitly excluded {exclude.Count} source paths.");
             if (saved) Console.WriteLine("Protected solution session saved. Use solution-import --help for review.");
             if (output==null) Console.WriteLine($"Output directory next to source root: {Path.GetFileName(destination)}");
             Console.WriteLine($"Local review copy: {graph.Projects.Count} projects, {masked.Length} source files, {packages.Selected.Count} local packages. Review before sharing.");
@@ -239,6 +254,12 @@ public static class SolutionExport
         catch (OperationCanceledException) { return 130; }
         catch (Exception ex)
         {
+            if (ex.Data["InventoryReason"] is string reason)
+            {
+                Console.Error.WriteLine($"Inventory: {reason}");
+                if (diagnostics && ex.Data["InventoryPath"] is string relative)
+                    Console.Error.WriteLine($"Local path (do not share): {JsonSerializer.Serialize(relative)}");
+            }
             Console.Error.WriteLine($"Solution export stopped during {step} ({ex.GetType().Name}).");
             return 1;
         }
