@@ -38,8 +38,13 @@ public sealed class Mask
         return plain;
     }
 
-    public static (Ledger Record, Item[] Files) Prepare(string source, string commit, Rules rules, List<Item> files, CancellationToken ct = default)
+    public static (Ledger Record, Item[] Files) Prepare(string source, string commit, Rules rules, List<Item> files, CancellationToken ct = default, Action<string,string?,int>? report = null)
     {
+        InvalidDataException Fail(string reason,string? path=null)
+        {
+            report?.Invoke(reason,path,0);
+            return new InvalidDataException();
+        }
         var stubs = rules.Stubs ?? new Dictionary<string,string>();
         var selected = files.Where(i => i.Decision != "excluded").ToDictionary(i => i.Path);
         foreach (var (path,stub) in stubs)
@@ -47,7 +52,7 @@ public sealed class Mask
             if (!selected.TryGetValue(path,out var original) || original.Decision != "text" ||
                 string.IsNullOrWhiteSpace(stub) || stub.Contains('\0') ||
                 System.Text.Encoding.UTF8.GetByteCount(stub) > 4*1024*1024)
-                throw new InvalidDataException();
+                throw Fail("INVALID_STUB",path);
             selected[path] = original with { Text=stub };
         }
         var map = new Dictionary<string,string>();
@@ -55,9 +60,9 @@ public sealed class Mask
         var spellings = new SortedSet<string>(rules.Names,StringComparer.Ordinal);
         foreach (var name in rules.Names)
         {
-            if (string.IsNullOrWhiteSpace(name) || name.Length>128) throw new InvalidDataException();
+            if (string.IsNullOrWhiteSpace(name) || name.Length>128) throw Fail("INVALID_NAME");
             var needle = Scanner.Fold(name);
-            if (needle.Length == 0) throw new InvalidDataException();
+            if (needle.Length == 0) throw Fail("INVALID_NAME");
             foreach (var text in selected.Values.Where(i=>i.Decision=="text").SelectMany(i=>new[]{i.Path,i.Text}))
             {
                 var folded = Scanner.Fold(text);
@@ -70,31 +75,53 @@ public sealed class Mask
         }
         foreach (string key in spellings)
         {
-            if (!Regex.IsMatch(key, @"^\p{L}[\p{L}\p{N}_. -]*$")) throw new InvalidDataException();
+            if (!Regex.IsMatch(key, @"^\p{L}[\p{L}\p{N}_. -]*$")) throw Fail("INVALID_NAME");
             map.Add(key, $"CbAlias{++index:D6}");
         }
         foreach (var (host, target) in rules.Targets)
         {
             if (!Regex.IsMatch(host, @"^[a-zA-Z0-9.-]+$") || !Regex.IsMatch(target, @"^[a-z0-9-]+\.invalid$"))
-                throw new InvalidDataException();
-            map.Add(host,target);
+                throw Fail("INVALID_TARGET");
+            if (!map.TryAdd(host,target)) throw Fail("DUPLICATE_RULE");
         }
         if (map.Keys.Any(k => Scanner.Scan(new Item("key.txt","text",k),0,[])
-            .Any(f => f.Rule=="personal-or-secret"))) throw new InvalidDataException();
-        var mask = new Mask(map);
+            .Any(f => f.Rule=="personal-or-secret"))) throw Fail("SENSITIVE_RULE");
+        Mask mask;
+        try { mask = new Mask(map); }
+        catch (Exception e) when (e is InvalidDataException or ArgumentException)
+        {
+            throw Fail("ALIAS_CONFLICT");
+        }
+        bool blocked=false;
         var stamps = new List<Stamp>();
         var result = new List<Item>();
         foreach (var original in files.Where(i => i.Decision != "excluded"))
         {
             ct.ThrowIfCancellationRequested();
             var item = selected[original.Path];
-            if (item.Decision != "text" || Scanner.Scan(item,0,[]).Any(f => f.Rule == "personal-or-secret"))
-                throw new InvalidDataException();
-            var changed = item with { Path = mask.Encode(item.Path), Text = mask.Encode(item.Text) };
+            if (item.Decision != "text") throw Fail("NOT_TEXT",item.Path);
+            var hit=Scanner.Scan(item,0,[]).FirstOrDefault(f=>f.Rule=="personal-or-secret");
+            if (hit!=null)
+            {
+                if (report==null) throw new InvalidDataException();
+                report(hit.Rule,item.Path,hit.Line);
+                blocked=true;
+                continue;
+            }
+            Item changed;
+            try { changed=item with { Path=mask.Encode(item.Path), Text=mask.Encode(item.Text) }; }
+            catch (InvalidDataException)
+            {
+                if (report==null) throw;
+                report("ALIAS_COLLISION",item.Path,0);
+                blocked=true;
+                continue;
+            }
             stamps.Add(new(item.Path,changed.Path,Ledger.Hash(original.Bytes),Ledger.Hash(changed.Bytes),original.Bom,
                 original.Text.Contains("\r\n") ? "CRLF" : "LF",stubs.ContainsKey(item.Path)));
             result.Add(changed);
         }
+        if (blocked) throw new InvalidDataException();
         foreach (var config in files.Where(f => f.Decision == "excluded" && StandIns.IsNuGet(f.Path)))
         {
             using var input = File.OpenRead(Inventory.Resolve(source,config.Path));
@@ -105,7 +132,7 @@ public sealed class Mask
         }
         foreach (string path in rules.Images ?? [])
         {
-            if (!files.Any(f => f.Path == path && f.Decision == "excluded")) throw new InvalidDataException();
+            if (!files.Any(f => f.Path == path && f.Decision == "excluded")) throw Fail("INVALID_IMAGE",path);
             var original = Inventory.Resolve(source,path);
             using var input = File.OpenRead(original);
             var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(input));
@@ -114,7 +141,7 @@ public sealed class Mask
             result.Add(image);
         }
         if (result.Count == 0 || result.Select(i => i.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count() != result.Count)
-            throw new InvalidDataException();
+            throw Fail(result.Count==0 ? "EMPTY_EXPORT" : "PATH_COLLISION");
         var excluded = files.Where(f => f.Decision == "excluded").Select(f => f.Path).ToArray();
         return (new Ledger(Ledger.CurrentVersion,source,commit,Ledger.RuleHash(rules),map,stamps.ToArray(),
             excluded) { ExcludedDigest = SourceSnapshot.Digest(source,excluded,ct) },result.ToArray());

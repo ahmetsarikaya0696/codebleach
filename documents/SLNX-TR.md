@@ -93,5 +93,17 @@ Yalnızca tek yönlü kaynak incelemesi için kullanın. --state ile birleştiri
 - Fontlar, sertifika ve anahtar dosyaları, setupCert.ps1 ve installCert.ps1, HTTP istek dosyaları, .map, .min.js, .bundle.js, .min.css ve .bundle.css dosyaları atlanır.
 - wwwroot altında vendor, vendors, lib ve plugins dizinlerindeki betik ve stil dosyaları adlarına göre üçüncü taraf kabul edilir. Bu konumlarda kendi kodunuz da varsa çıktıdan eksilebilir.
 - Diğer desteklenmeyen uzantılar dahil edilmez. Uygulama kaynakları, normal JS dosyaları ve Handlebars şablonları taranır. Zorunlu proje başvuruları ve yer tutucu olarak seçilmiş görseller otomatik atlanmaz.
-- Konsol her kategori için otomatik dışlanan dosya sayısını verir. --diagnostics ile yerel yollar da gösterilir. Konsol çıktısını paylaşmayın. Elle dışlanan veya zaten tarama dışında olan klasörlerin içi sayılmaz.
+- Konsol her kategori için otomatik dışlanan dosya sayısını verir. Dışlanan yolları görmek için ayrıca --list-excluded kullanın. Konsol çıktısını paylaşmayın. Elle dışlanan veya zaten tarama dışında olan klasörlerin içi sayılmaz.
 - Derleme ve arayüz için gereken statik varlıklar eksik olabilir. Hassas bilgi, geçersiz kaynak metni ve bağlantı kontrolleri devam eder.
+
+### Maskeleme ve denetim hataları
+
+`Blocked:` özeti her dosyanın ilk engelini sayar. `--diagnostics` yerel göreli yolu ve varsa satırı gösterir. Satır numarası taranan metne aittir. Stubs veya dönüştürülmüş proje dosyalarında özgün satır farklı olabilir. Yolları ve dosya içeriğini paylaşmayın.
+
+- `personal-or-secret` olası kişisel bilgi veya gizli değer eşleşmesidir. İlgili satırı yerelde inceleyin. Bir yapılandırma dosyası için gerekiyorsa gözden geçirilmiş bir Stubs içeriği kullanın.
+- `INVALID_TARGET` için Targets anahtarında yalnızca sunucu adı, karşılığında node.invalid gibi benzersiz bir ad kullanın. Protokol ve yol eklemeyin.
+- `INVALID_STUB` için göreli yolu ve dosyanın dışlanıp dışlanmadığını kontrol edin.
+- `ALIAS_COLLISION` için dosyada önceden bulunan takma adları kontrol edin.
+- `endpoint` ve `dictionary` maskelenmiş kopyada kalan adresleri veya adları belirtir. Denetim, maskeleme başarılı olduktan sonra başlar.
+
+Engel varsa hedef yayımlanmaz. Otomatik dışlama bu kontrolleri atlamaz.

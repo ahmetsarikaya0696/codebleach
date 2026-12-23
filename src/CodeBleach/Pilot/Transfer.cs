@@ -2,19 +2,26 @@ namespace CodeBleach.Pilot;
 
 public static class Transfer
 {
-    public static void Check(string directory, Ledger ledger, Rules rules, CancellationToken ct)
+    public static void Check(string directory, Ledger ledger, Rules rules, CancellationToken ct, Action<string,string?,int>? report=null)
     {
         var actual = StandIns.Read(directory,ledger,ct);
         var expected = ledger.Files.ToDictionary(f => f.Mask);
         if (actual.Count != expected.Count) throw new InvalidDataException();
+        bool blocked=false;
         foreach (var item in actual)
         {
             ct.ThrowIfCancellationRequested();
             if (item.Decision is not ("text" or "image") || !expected.TryGetValue(item.Path, out var stamp) ||
-                stamp.ExportHash != Ledger.Hash(item.Bytes) ||
-                Scanner.Scan(item with { Decision = "text" },0,[..rules.Names,..rules.Targets.Keys]).Any(f => f.Severity == "block"))
+                stamp.ExportHash != Ledger.Hash(item.Bytes))
                 throw new InvalidDataException();
+            var hit=Scanner.Scan(item with { Decision = "text" },0,[..rules.Names,..rules.Targets.Keys])
+                .FirstOrDefault(f=>f.Severity=="block");
+            if (hit==null) continue;
+            if (report==null) throw new InvalidDataException();
+            report(hit.Rule,stamp.Path,hit.Line);
+            blocked=true;
         }
+        if (blocked) throw new InvalidDataException();
     }
 
     public static void Audit(string directory, Ledger ledger, Rules rules, string state, CancellationToken ct)
