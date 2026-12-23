@@ -96,7 +96,7 @@ internal static class RazorRedaction
                 const string typePrefix="class C { ";
                 var type=CSharpSyntaxTree.ParseText(typePrefix+file.Text.Substring(start,source.Length)+" field; }").GetRoot();
                 if (!type.ContainsDiagnostics)
-                    AddQualifiers(type,start-typePrefix.Length,view,symbols);
+                    AddQualifiers(type,start-typePrefix.Length,view,symbols,file.Path);
             }
             if (node is not (CSharpCodeIntermediateNode or CSharpExpressionIntermediateNode or
                 CSharpExpressionAttributeValueIntermediateNode) ||
@@ -107,13 +107,15 @@ internal static class RazorRedaction
                 ? ("class C { object Value() => ","; }")
                 : parent is ClassDeclarationIntermediateNode
                     ? ("class C { "," }") : ("class C { void Run() { "," } }");
+            if (symbols?.Component(file.Path) is {} component && path=="/View.razor")
+                prefix=component+prefix["class C { ".Length..];
             var root=CSharpSyntaxTree.ParseText(prefix+part.Content+suffix,cancellationToken:ct).GetRoot(ct);
             if (root.ContainsDiagnostics || root.ContainsSkippedText || root.ContainsDirectives) continue;
             int shift=token.AbsoluteIndex-prefix.Length;
             if (view!=null)
             {
-                AddQualifiers(root,shift,view,symbols);
-                var model=symbols?.BindFragment(root.SyntaxTree) ?? CSharpSemantics.Bind(root.SyntaxTree);
+                AddQualifiers(root,shift,view,symbols,file.Path);
+                var model=symbols?.BindFragment(root.SyntaxTree,file.Path) ?? CSharpSemantics.Bind(root.SyntaxTree);
                 foreach (var hit in Scanner.BoundMembers(model,part.Content,prefix.Length))
                     view.Members.Add((token.AbsoluteIndex+hit.Start,hit.Length));
                 foreach (var op in root.DescendantTokens().Where(t=>t.IsKind(SyntaxKind.EqualsToken) ||
@@ -187,13 +189,13 @@ internal static class RazorRedaction
 
     // Exempt only a parsed framework qualifier at that precise source position.
     // Text, comments and literal values elsewhere on the line still get scanned.
-    static void AddQualifiers(SyntaxNode root,int shift,ScanView view,SolutionSymbols? symbols)
+    static void AddQualifiers(SyntaxNode root,int shift,ScanView view,SolutionSymbols? symbols,string path)
     {
         foreach (var name in root.DescendantNodesAndSelf().OfType<QualifiedNameSyntax>())
             if (name.ToString() is "System.Net" or "System.IO")
                 view.Qualifiers.Add((shift+name.SpanStart,name.Span.Length));
         if (symbols==null) return;
-        var model=symbols.BindFragment(root.SyntaxTree);
+        var model=symbols.BindFragment(root.SyntaxTree,path);
         foreach (Match match in Scanner.MaskedNamespace.Matches(root.ToFullString()))
             if (CSharpSemantics.MaskedQualifier(model,match.Index,match.Length))
                 view.Qualifiers.Add((shift+match.Index,match.Length));

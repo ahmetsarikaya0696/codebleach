@@ -11,6 +11,7 @@ internal sealed class SolutionSymbols
 {
     readonly Dictionary<string,(string Text,SyntaxTree Tree)> trees=new(StringComparer.Ordinal);
     readonly CSharpCompilation? compilation;
+    readonly ProjectModels? projects;
     readonly CancellationToken cancellation;
     readonly Lazy<Dictionary<SyntaxTree,HashSet<TextSpan>>> sensitive;
 
@@ -19,7 +20,8 @@ internal sealed class SolutionSymbols
     {
         cancellation=ct;
         sensitive=new(FindSensitiveConstants);
-        var sources=items.Where(i=>i.Decision=="text" && i.Path.EndsWith(".cs",StringComparison.OrdinalIgnoreCase)).ToArray();
+        var inventory=items.ToArray();
+        var sources=inventory.Where(i=>i.Decision=="text" && i.Path.EndsWith(".cs",StringComparison.OrdinalIgnoreCase)).ToArray();
         // Fall back to the existing file-local scanner for very large inventories.
         if (sources.Length>5000 || sources.Sum(i=>(long)i.Text.Length)>32*1024*1024) return;
         foreach (var item in sources)
@@ -27,27 +29,40 @@ internal sealed class SolutionSymbols
             ct.ThrowIfCancellationRequested();
             trees.Add(item.Path,(item.Text,CSharpSyntaxTree.ParseText(item.Text,cancellationToken:ct)));
         }
+        projects=new ProjectModels(inventory,trees,ct);
         compilation=CSharpSemantics.CreateCompilation(trees.Values.Select(t=>t.Tree));
     }
 
     internal SemanticModel? Bind(Item item) =>
-        compilation!=null && trees.TryGetValue(item.Path,out var entry) && entry.Text==item.Text
-            ? compilation.GetSemanticModel(entry.Tree) : null;
+        trees.TryGetValue(item.Path,out var entry) && entry.Text==item.Text
+            ? Model(item.Path,entry.Tree) : null;
+
+    SemanticModel Model(string path,SyntaxTree tree) =>
+        (projects?.HasProjects==true ? projects.For(path) : compilation)?.GetSemanticModel(tree) ?? CSharpSemantics.Bind(tree);
 
     Dictionary<SyntaxTree,HashSet<TextSpan>> FindSensitiveConstants()
     {
         var result=new Dictionary<SyntaxTree,HashSet<TextSpan>>();
-        if (compilation==null) return result;
-        foreach (var entry in trees.Values)
+        if (projects==null) return result;
+        var owners=trees.ToDictionary(p=>p.Value.Tree,p=>p.Key);
+        var models=new Dictionary<SyntaxTree,SemanticModel>();
+        SemanticModel Get(SyntaxTree tree) => models.TryGetValue(tree,out var m) ? m :
+            models[tree]=Model(owners[tree],tree);
+        var flow=new SensitiveFlow(Get,result,cancellation);
+        foreach (var (path,entry) in trees)
         {
             cancellation.ThrowIfCancellationRequested();
-            var model=compilation.GetSemanticModel(entry.Tree);
+            SemanticModel? legacy=null;
             foreach (var expression in entry.Tree.GetRoot().DescendantNodes().OfType<ExpressionSyntax>())
             {
                 cancellation.ThrowIfCancellationRequested();
-                if (expression is not (IdentifierNameSyntax or MemberAccessExpressionSyntax) ||
-                    !Scanner.HasSensitiveTarget(expression)) continue;
-                var symbol=model.GetSymbolInfo(expression).Symbol;
+                if (!Scanner.HasSensitiveTarget(expression)) continue;
+                if (expression is InvocationExpressionSyntax or IdentifierNameSyntax or MemberAccessExpressionSyntax)
+                    flow.Trace(expression);
+                if (expression is not (IdentifierNameSyntax or MemberAccessExpressionSyntax)) continue;
+                // Retain the previous inventory-wide constant check as an extra
+                // deny-only pass even for unsupported project references.
+                var symbol=(legacy??=compilation!.GetSemanticModel(entry.Tree)).GetSymbolInfo(expression).Symbol;
                 if (symbol is not IFieldSymbol {IsConst:true, ConstantValue:string {Length:>0}} &&
                     symbol is not ILocalSymbol {IsConst:true, ConstantValue:string {Length:>0}}) continue;
                 foreach (var location in symbol.DeclaringSyntaxReferences)
@@ -65,6 +80,8 @@ internal sealed class SolutionSymbols
     internal bool SensitiveConstant(SyntaxTree tree,TextSpan span) =>
         sensitive.Value.TryGetValue(tree,out var spans) && spans.Contains(span);
 
-    internal SemanticModel BindFragment(SyntaxTree tree) =>
-        compilation?.AddSyntaxTrees(tree).GetSemanticModel(tree) ?? CSharpSemantics.Bind(tree);
+    internal string? Component(string path)=>projects?.Component(path);
+
+    internal SemanticModel BindFragment(SyntaxTree tree,string path="") =>
+        (projects?.HasProjects==true ? projects.For(path) : compilation)?.AddSyntaxTrees(tree).GetSemanticModel(tree) ?? CSharpSemantics.Bind(tree);
 }
