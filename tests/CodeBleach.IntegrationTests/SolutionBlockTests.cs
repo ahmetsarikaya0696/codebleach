@@ -12,9 +12,9 @@ public partial class PilotTests
              new Item("three.txt","text","Server=sample")],
             report:(rule,path,line)=>seen.Add((rule,path,line))));
         Assert.Equal(3,seen.Count);
-        Assert.Equal(("personal-or-secret","one.txt",2),seen[0]);
+        Assert.Equal(("credential-assignment","one.txt",2),seen[0]);
         Assert.Equal(("ALIAS_COLLISION","two.txt",0),seen[1]);
-        Assert.Equal(("personal-or-secret","three.txt",1),seen[2]);
+        Assert.Equal(("connection","three.txt",1),seen[2]);
     }
 
     [Fact]

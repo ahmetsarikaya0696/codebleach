@@ -104,7 +104,7 @@ public sealed class Mask
             if (hit!=null)
             {
                 if (report==null) throw new InvalidDataException();
-                report(hit.Rule,item.Path,hit.Line);
+                report(hit.Category ?? hit.Rule,item.Path,hit.Line);
                 blocked=true;
                 continue;
             }

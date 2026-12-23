@@ -18,7 +18,7 @@ public static class Transfer
                 .FirstOrDefault(f=>f.Severity=="block");
             if (hit==null) continue;
             if (report==null) throw new InvalidDataException();
-            report(hit.Rule,stamp.Path,hit.Line);
+            report(hit.Category ?? hit.Rule,stamp.Path,hit.Line);
             blocked=true;
         }
         if (blocked) throw new InvalidDataException();
