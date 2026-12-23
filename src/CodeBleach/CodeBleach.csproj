@@ -26,6 +26,7 @@
     <InternalsVisibleTo Include="CodeBleach.IntegrationTests" />
     <None Include="../../documents/SLNX-TR.md" Pack="true" PackagePath="/" />
     <PackageReference Include="NuGet.Versioning" Version="7.0.1" />
+    <PackageReference Include="Microsoft.AspNetCore.Razor.Language" Version="6.0.36" />
     <PackageReference Include="Mono.Cecil" Version="0.11.6" />
     <PackageReference Include="System.CommandLine" Version="2.0.0-beta4.22272.1" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />

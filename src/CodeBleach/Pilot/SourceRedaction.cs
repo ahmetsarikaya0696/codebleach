@@ -107,7 +107,9 @@ internal static class SourceRedaction
             return text;
         if (text.Contains("PRIVATE KEY",StringComparison.OrdinalIgnoreCase)) return text;
         if (contextual && ext==".cs") return CSharp(text,ct,true);
-        if (ext!=".ps1" && text.Contains("://",StringComparison.Ordinal))
+        if (contextual && ext is ".razor" or ".cshtml")
+            text=RazorRedaction.Apply(file,ct);
+        else if (ext!=".ps1" && text.Contains("://",StringComparison.Ordinal))
             text=ReviewEndpoints.Replace(text);
         if (ext==".cs") return CSharp(text,ct,contextual);
         if (!Scanner.Sensitive.IsMatch(text)) return text;

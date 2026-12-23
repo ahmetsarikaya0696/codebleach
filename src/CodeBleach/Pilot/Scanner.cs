@@ -178,6 +178,7 @@ public static class Scanner
         var packageLines=extension is ".csproj" or ".props" or ".targets"
             ? PackageIdentityView.AddressLines(file.Text) : null;
         var syntax=new Lazy<SyntaxTree>(()=>CSharpSyntaxTree.ParseText(file.Text));
+        var razorOffsets=new Lazy<HashSet<int>>(()=>RazorRedaction.FrameworkOffsets(file));
         var semantics=new Lazy<SemanticModel>(()=>CSharpSemantics.Bind(syntax.Value));
         int offset=0;
         IEnumerable<Finding> Inspect(string raw, int line, bool sourceLine=false)
@@ -251,6 +252,9 @@ public static class Scanner
                             ? "Framework" : m.Value;
                     });
                 }
+                if (extension is ".razor" or ".cshtml" && text==raw && addressInput==raw && addressText==raw)
+                    addressText=Regex.Replace(addressText,@"\bSystem\.(?:Net|IO)\b",m=>
+                        razorOffsets.Value.Contains(offset+m.Index) ? "Framework" : m.Value);
                 switch (Path.GetExtension(file.Path).ToLowerInvariant())
                 {
                     case ".cs": case ".razor": case ".cshtml":
