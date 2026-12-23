@@ -17,7 +17,7 @@ $sln = Join-Path $src 'Acme.slnx'
 [IO.File]::WriteAllText($sln, '<Solution><Project Path="Web.csproj"/></Solution>')
 $project = '<Project><PropertyGroup><Company>FixtureCompany</Company><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>'
 [IO.File]::WriteAllText("$src\Web.csproj",$project)
-[IO.File]::WriteAllText("$src\Page.razor",'<a href="host.test/Probe">Label</a>')
+[IO.File]::WriteAllText("$src\Page.razor",'<a href="host.test/Probe">Label</a><p>Use node.test:8123/Canary here</p>')
 $original = "class Worker {`n string password = `"PrivateExample`"; int Value => 1; string Label = `"`";`n int Local => 2;`n}"
 [IO.File]::WriteAllText("$src\Worker.cs",$original)
 [IO.File]::WriteAllText("$src\Types.cs",'namespace Acme.App; public class Service {}')
@@ -43,7 +43,7 @@ if (-not $blockedEntry.detail.shape -or -not $blockedEntry.detail.phase) { throw
 $cleanProject = [IO.File]::ReadAllText("$copy\Web.csproj")
 if ($cleanProject.Contains('FixtureCompany')) { throw 'Proje temizlenmedi' }
 $cleanPage = [IO.File]::ReadAllText("$copy\Page.razor")
-if ($cleanPage.Contains('Probe') -or -not $cleanPage.Contains('redacted.invalid')) { throw 'Razor temizlenmedi' }
+if ($cleanPage.Contains('Canary') -or -not $cleanPage.Contains('REDACTED_ENDPOINT') -or $cleanPage.Contains('Probe') -or -not $cleanPage.Contains('redacted.invalid')) { throw 'Razor temizlenmedi' }
 $marker = Join-Path $copy 'CodeBleach.Session.json'
 $originalMarker = [IO.File]::ReadAllBytes($marker)
 Write-Host 'Beklenen ret 1/2 - degistirilen oturum kimligi'

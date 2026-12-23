@@ -4,7 +4,7 @@
 
 > **Local .NET 10 pilot** · [Windows setup, commands and validation status (TR)](documents/PILOT-TR.md). Pending Windows and internal pilot approval.
 
-**For a USB round trip on Windows**, follow the Pilot.24 section of the [SLNX guide](documents/SLNX-TR.md). Use both `--snapshot` and `--state` on the first export. Keep the original, settings, protected state and restored review private. Only the inspected anonymized copy travels. Treat all returned code as untrusted.
+**For a USB round trip on Windows**, follow the Pilot.25 section of the [SLNX guide](documents/SLNX-TR.md). Use both `--snapshot` and `--state` on the first export. Keep the original, settings, protected state and restored review private. Only the inspected anonymized copy travels. Treat all returned code as untrusted.
 
 Run `solution-import SOURCE STATE OUTPUT --readiness` locally to count editable, constrained and locked files. Add `--diagnostics` for masked paths and reasons. This report does not build the solution or authorize imports. Review the diff and run `--dry-run` before approval.
 

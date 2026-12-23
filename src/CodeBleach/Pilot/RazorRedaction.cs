@@ -31,11 +31,12 @@ internal static class RazorRedaction
     internal sealed class ScanView
     {
         internal HashSet<(int Start,int Length)> Qualifiers {get;}=[];
+        internal HashSet<(int Start,int Length)> Members {get;}=[];
         internal HashSet<int> RuntimeOperators {get;}=[];
         internal HashSet<int> SecretTargets {get;}=[];
         internal List<(int Start,string Value)> Values {get;}=[];
         internal void Clear()
-        { Qualifiers.Clear(); RuntimeOperators.Clear(); SecretTargets.Clear(); Values.Clear(); }
+        { Qualifiers.Clear(); Members.Clear(); RuntimeOperators.Clear(); SecretTargets.Clear(); Values.Clear(); }
     }
 
     internal static HashSet<int> FrameworkOffsets(Item file) =>
@@ -81,6 +82,14 @@ internal static class RazorRedaction
                 if (value.Success && Endpoint(WebUtility.HtmlDecode(value.Value)))
                     changes.Add(new(new(start+value.Index,value.Length),"https://redacted.invalid/"));
             }
+            if (changes!=null && node is IntermediateToken html && parent is HtmlContentIntermediateNode &&
+                start>0 && file.Text[start-1]=='>' && start+source.Length<file.Text.Length &&
+                file.Text[start+source.Length]=='<' && html.Content==file.Text.Substring(start,source.Length) &&
+                html.Content.IndexOfAny(['<','>','@','{','}'])<0)
+            {
+                string masked=ReviewEndpoints.Prose(html.Content);
+                if (masked!=html.Content) changes.Add(new(new(start,source.Length),masked));
+            }
             if (view!=null && node is DirectiveTokenIntermediateNode &&
                 file.Text.AsSpan(0,start).TrimEnd().EndsWith("@inject"))
             {
@@ -105,6 +114,8 @@ internal static class RazorRedaction
             {
                 AddQualifiers(root,shift,view,symbols);
                 var model=symbols?.BindFragment(root.SyntaxTree) ?? CSharpSemantics.Bind(root.SyntaxTree);
+                foreach (var hit in Scanner.BoundMembers(model,part.Content,prefix.Length))
+                    view.Members.Add((token.AbsoluteIndex+hit.Start,hit.Length));
                 foreach (var op in root.DescendantTokens().Where(t=>t.IsKind(SyntaxKind.EqualsToken) ||
                     t.IsKind(SyntaxKind.ColonToken) || t.IsKind(SyntaxKind.EqualsEqualsToken)))
                 {
@@ -140,6 +151,14 @@ internal static class RazorRedaction
                 }
             }
             if (changes==null) continue;
+            foreach (var comment in root.DescendantTrivia().Where(t=>t.Kind() is
+                SyntaxKind.SingleLineCommentTrivia or SyntaxKind.MultiLineCommentTrivia))
+            {
+                if (comment.Token.Parent?.AncestorsAndSelf().Any(n=>n is BinaryExpressionSyntax or InterpolationSyntax)==true) continue;
+                string masked=ReviewEndpoints.Comment(comment.ToFullString());
+                if (masked!=comment.ToFullString())
+                    changes.Add(new(new(shift+comment.FullSpan.Start,comment.FullSpan.Length),masked));
+            }
             var sums=new List<TextChange>();
             EndpointExpressions.AddConstantUrls(root,sums,ct);
             foreach (var edit in sums)
