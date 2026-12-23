@@ -125,3 +125,9 @@ Bileşik ifadeler, bilinmeyen biçimler ve diğer eşleşmeler işlemi durdurabi
 Dışa aktarma durursa `Blocked by type` satırları dosya türüne göre ilk engelleri sayar. Tanınmayan uzantılar other olarak görünür. Özet için --diagnostics gerekmez.
 
 MVC, Razor ve JavaScript taraması belirli antiforgery okumalarını, iptal token ifadelerini ve parola doğrulama şemalarını tanır. Bu sözdizimi denetimi tüm çalışma zamanı değerlerinin güvenli olduğunu kanıtlamaz. --redact-source, C# yorumlarındaki tanınan e-posta adreslerini ve numaraları da maskeler. PowerShell içinde tek satırdaki basit, tırnaklı $server, $connectionString, $password ve $token atamalarını çıktı kopyasında yorumla değiştirir. Bu nedenle kopyadaki betikleri çalıştırmayın.
+
+### Pilot 15
+
+Engel özetindeki köşeli parantezler eşleşmenin yapısını belirtir. Örneğin indexer dizinleyici, call çağrı, jquery jQuery ifadesi ve quoted tırnaklı metin anlamına gelir. Bunlar her dosyanın ilk engeline ilişkin ipuçlarıdır. Eşleşmenin güvenli olduğunu göstermez. Yolları göstermeyen özet için --diagnostics kullanmayın.
+
+--redact-source hassas eşleşme içeren bağımsız C# interpolasyonlarını içindeki ifadelerle birlikte boşaltabilir. Desteklenen bazı tırnaklı Bearer değerlerini de REDACTED ile değiştirir. Kopyada bu ifadelerin davranışı korunmaz. Kaynağı ve kopyayı paylaşmadan önce yerelde karşılaştırın.
