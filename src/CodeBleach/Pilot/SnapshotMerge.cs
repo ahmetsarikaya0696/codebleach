@@ -41,40 +41,81 @@ internal static class SnapshotMerge
         return result;
     }
 
+    // Redaction never inserts line breaks. Where the line count is unchanged,
+    // compare by position, even for files beyond the LCS matrix size limit.
+    static List<Edit> Redactions(string[] sanitized,string[] original)
+    {
+        if (sanitized.Length!=original.Length) return Diff(sanitized,original);
+        var edits=new List<Edit>();
+        for (int i=0;i<sanitized.Length;i++)
+        {
+            if (sanitized[i]==original[i]) continue;
+            int start=i;
+            while (i+1<sanitized.Length && sanitized[i+1]!=original[i+1]) i++;
+            edits.Add(new(start,i+1,original[start..(i+1)]));
+        }
+        return edits;
+    }
+
+    static void VerifyProtectedLines(string[] sanitized,string[] incoming,List<Edit> edits,string path)
+    {
+        // BOM and line endings cannot distinguish two otherwise identical placeholders.
+        // The one allowed occurrence must still be byte-identical, in the same order.
+        static string Key(string line)=>line.TrimStart('\uFEFF').TrimEnd('\r','\n');
+        var expected=new List<string>();
+        var keys=new HashSet<string>(StringComparer.Ordinal);
+        foreach (var edit in edits)
+        {
+            if (edit.Start==edit.End) throw Inventory.Failure("AMBIGUOUS_REDACTED_LINES",path);
+            for (int i=edit.Start;i<edit.End;i++)
+            {
+                if (!keys.Add(Key(sanitized[i]))) throw Inventory.Failure("AMBIGUOUS_REDACTED_LINES",path);
+                expected.Add(sanitized[i]);
+            }
+        }
+        foreach (var lines in new[]{sanitized,incoming})
+        {
+            int index=0;
+            foreach (string line in lines)
+            {
+                if (!keys.Contains(Key(line))) continue;
+                if (index==expected.Count || line!=expected[index++])
+                    throw Inventory.Failure("AMBIGUOUS_REDACTED_LINES",path);
+            }
+            if (index!=expected.Count) throw Inventory.Failure("SNAPSHOT_MERGE_CONFLICT",path);
+        }
+    }
+
     public static byte[] Merge(byte[] current,byte[] baseline,byte[] incoming,string path,bool protectRedactions=false)
     {
         if (current.SequenceEqual(baseline)) return incoming;
-        if (incoming.SequenceEqual(baseline) || current.SequenceEqual(incoming)) return current;
+        if (incoming.SequenceEqual(baseline) || !protectRedactions && current.SequenceEqual(incoming)) return current;
         var a=Lines(baseline);
-        var left=Diff(a,Lines(current));
-        var right=Diff(a,Lines(incoming));
-        if (protectRedactions)
+        var local=Lines(current);
+        var returned=Lines(incoming);
+        var left=protectRedactions ? Redactions(a,local) : Diff(a,local);
+        if (protectRedactions) VerifyProtectedLines(a,returned,left,path);
+        var right=Diff(a,returned);
+        var lines=new StringBuilder();
+        int next=0;
+        Edit? previous=null;
+        foreach (var edit in left.Concat(right).OrderBy(e=>e.Start))
         {
-            // Repeated placeholder lines have no reliable identity across edits.
-            // Refuse rather than restoring a value into an ambiguous occurrence.
-            var counts=a.GroupBy(l=>l,StringComparer.Ordinal).ToDictionary(g=>g.Key,g=>g.Count());
-            if (left.Any(e=>Enumerable.Range(e.Start,e.End-e.Start).Any(i=>counts[a[i]]>1)))
-                throw Inventory.Failure("AMBIGUOUS_REDACTED_LINES",path);
-        }
-        foreach (var r in right)
-        {
-            bool duplicate=false;
-            foreach (var l in left)
+            if (previous!=null)
             {
-                if (l.Start==r.Start && l.End==r.End && l.Lines.SequenceEqual(r.Lines))
-                { duplicate=true; continue; }
-                if (l.Start<=r.End && r.Start<=l.End &&
-                    (l.Start==l.End || r.Start==r.End || l.Start<r.End && r.Start<l.End))
+                if (!protectRedactions && previous.Start==edit.Start && previous.End==edit.End &&
+                    previous.Lines.SequenceEqual(edit.Lines)) continue;
+                // Adjacent replacements are independent. Inserting at either boundary
+                // of a replacement has ambiguous order and must fail closed.
+                if (next>edit.Start || next==edit.Start && (previous.Start==next || edit.Start==edit.End))
                     throw Inventory.Failure("SNAPSHOT_MERGE_CONFLICT",path);
             }
-            if (!duplicate) left.Add(r);
+            while (next<edit.Start) lines.Append(a[next++]);
+            foreach (var replacement in edit.Lines) lines.Append(replacement);
+            next=edit.End;
+            previous=edit;
         }
-        var lines=a.ToList();
-        foreach (var e in left.OrderByDescending(e=>e.Start))
-        {
-            lines.RemoveRange(e.Start,e.End-e.Start);
-            lines.InsertRange(e.Start,e.Lines);
-        }
-        return Strict.GetBytes(string.Concat(lines));
+        while (next<a.Length) lines.Append(a[next++]);
+        return Strict.GetBytes(lines.ToString());
     }
 }
