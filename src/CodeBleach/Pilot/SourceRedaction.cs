@@ -51,7 +51,7 @@ internal static class SourceRedaction
         {
             ct.ThrowIfCancellationRequested();
             if (!literal.IsKind(SyntaxKind.StringLiteralExpression) || literal.ContainsDiagnostics) continue;
-            if (!Assignment(text,literal.SpanStart) && !Scanner.Sensitive.IsMatch(literal.Token.ValueText) &&
+            if (!Scanner.HasSensitiveTarget(literal) && !Assignment(text,literal.SpanStart) && !Scanner.Sensitive.IsMatch(literal.Token.ValueText) &&
                 !(contextual && Scanner.Scan(new Item("literal.txt","text",literal.Token.ValueText),0,[])
                     .Any(f=>f.Severity=="block"))) continue;
             // Do not remove the prefix of a compound value and leave a secret suffix.
@@ -62,7 +62,7 @@ internal static class SourceRedaction
         {
             ct.ThrowIfCancellationRequested();
             if (value.ContainsDiagnostics || value.Ancestors().Any(n=>n is BinaryExpressionSyntax or InterpolationSyntax)) continue;
-            if (!Assignment(text,value.SpanStart) && !Scanner.Sensitive.IsMatch(value.ToString())) continue;
+            if (!Scanner.HasSensitiveTarget(value) && !Assignment(text,value.SpanStart) && !Scanner.Sensitive.IsMatch(value.ToString())) continue;
             // Replace the complete value, including interpolation holes. No partial secret fragments.
             edits.Add(new(value.Span,"\"\""));
         }
@@ -99,10 +99,9 @@ internal static class SourceRedaction
         if (text.Contains("PRIVATE KEY",StringComparison.OrdinalIgnoreCase)) return text;
         if (ext!=".ps1" && text.Contains("://",StringComparison.Ordinal))
             text=ReviewEndpoints.Replace(text);
-        if (contextual && ext==".cs") return CSharp(text,ct,true);
+        if (ext==".cs") return CSharp(text,ct,contextual);
         if (!Scanner.Sensitive.IsMatch(text)) return text;
         if (ext==".ps1") return PowerShellSetting.Replace(text,"# CodeBleach removed a local setting");
-        if (ext==".cs") return CSharp(text,ct);
         if (ext is ".js" or ".ts" or ".json" or ".cshtml" or ".razor")
             text=Quoted.Replace(text,m=>(Assignment(text,m.Index) ||
                 BearerValue.IsMatch(m.Groups["body"].Value)) && (ext==".json" ||
