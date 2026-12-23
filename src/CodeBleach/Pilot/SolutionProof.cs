@@ -27,6 +27,8 @@ public sealed record SolutionProof(Rules Policy, Dictionary<string,string> Gener
     public static Ledger Capture(Ledger book, Rules rules, string stage, string state,
         IReadOnlyDictionary<string,string> originals, Dictionary<string,string> generated, CancellationToken ct, bool snapshot=false)
     {
+        if (snapshot && !generated.ContainsKey(SessionFile))
+            throw Inventory.Failure("SESSION_MARKER_MISSING",SessionFile);
         if (!snapshot && CleanHead(book.Source)!=book.Commit) throw new InvalidDataException();
         var tracked=snapshot ? null : Git(book.Source,"ls-files","-z").Split('\0').ToHashSet(StringComparer.Ordinal);
         var baselines=new Dictionary<string,byte[]>();
@@ -68,7 +70,7 @@ public sealed record SolutionProof(Rules Policy, Dictionary<string,string> Gener
         }
         // Do not persist replacement file contents or original settings.
         var policy=new Rules(rules.Names,rules.Targets);
-        var result=book with { Version=snapshot ? 3 : book.Version, Files=stamps.ToArray(), RulesHash=Ledger.RuleHash(policy),
+        var result=book with { Version=snapshot ? Ledger.SnapshotVersion : book.Version, Files=stamps.ToArray(), RulesHash=Ledger.RuleHash(policy),
             Solution=new SolutionProof(policy,generated), Snapshot=snapshot ? new LocalSnapshot(baselines,redacted) : null };
         var lookup=result.Files.ToDictionary(f=>f.Mask);
         foreach (var file in StandIns.Read(stage,result,ct))

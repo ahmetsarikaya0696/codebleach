@@ -15,9 +15,11 @@ public partial class PilotTests
         Inventory.Stage(Source,State,Output,files,_=>{},default);
         var config=Path.Combine(Output,"NuGet.Config");
         File.WriteAllText(config,"generated");
+        var generated=new Dictionary<string,string> { ["NuGet.Config"]=Ledger.Hash(File.ReadAllBytes(config)) };
+        SolutionProof.WriteSessionMarker(Output,generated);
         var proof=SolutionProof.Capture(book,Policy,Output,State,
             new Dictionary<string,string> { [item.Path]=Ledger.Hash(item.Bytes) },
-            new() { ["NuGet.Config"]=Ledger.Hash(File.ReadAllBytes(config)) },default,true);
+            generated,default,true);
         var project=Assert.Single(proof.Files);
         Assert.False(project.Synthetic);
         var returned=Path.Combine(Output,project.Mask);

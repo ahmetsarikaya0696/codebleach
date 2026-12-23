@@ -73,7 +73,7 @@ public static class Import
             incoming?.Add(file);
             byte[]? before = known ? Baseline(book,stamp!) : null;
             bool protectedEdit=known && book.Snapshot?.Redacted.ContainsKey(path)==true;
-            bool protectedProject=protectedEdit && path.EndsWith(".csproj",StringComparison.OrdinalIgnoreCase);
+            bool protectedProject=book.Version==Ledger.SnapshotVersion && protectedEdit && path.EndsWith(".csproj",StringComparison.OrdinalIgnoreCase);
             var decoded = file with { Path=path,Text=map.Decode(file.Text,protectedEdit ? rules.Targets : null) };
             if (rules.Targets.Any(t => file.Path.Contains(t.Value) || path.Contains(t.Key) ||
                 !protectedEdit && (file.Text.Contains(t.Value) ||
@@ -84,7 +84,7 @@ public static class Import
             {
                 // A scrubbed project must pass its XML policy. No line-based fallback.
                 after=protectedProject ? ProjectEdits.Restore(before!,sanitized,after,path)
-                    : SnapshotMerge.Merge(before!,sanitized,after,path,true);
+                    : SnapshotMerge.Merge(before!,sanitized,after,path,true,book.Version==Ledger.SnapshotVersion);
                 if (rules.Targets.Values.Any(value=>Encoding.UTF8.GetString(after).Contains(value)))
                     throw Inventory.Failure("NEW_SYNTHETIC_TARGET",path);
             }

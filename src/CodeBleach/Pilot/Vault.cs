@@ -8,7 +8,17 @@ public record Stamp(string Path, string Mask, string OriginalHash, string Export
 public record Ledger(int Version, string Source, string Commit, string RulesHash,
     Dictionary<string,string> Map, Stamp[] Files, string[] Exclusions)
 {
+    // Keep the original DPAPI context stable for existing Git and v3 sessions.
     public const int CurrentVersion = 2;
+    public const int SnapshotVersion = 4;
+    internal bool ValidFormat() => Version switch
+    {
+        CurrentVersion => Snapshot==null,
+        3 => Snapshot!=null && Solution!=null,
+        SnapshotVersion => Snapshot!=null && Solution!=null &&
+            Solution.Generated.ContainsKey(SolutionProof.SessionFile),
+        _ => false
+    };
     public SolutionProof? Solution { get; init; }
     public LocalSnapshot? Snapshot { get; init; }
     public string? ExcludedDigest { get; init; }
@@ -63,7 +73,7 @@ public record Ledger(int Version, string Source, string Commit, string RulesHash
         var data = ProtectedData.Unprotect(File.ReadAllBytes(FileName(state,output)),
             Context(source,output), DataProtectionScope.CurrentUser);
         var ledger = JsonSerializer.Deserialize<Ledger>(data)!;
-        if ((ledger.Version != CurrentVersion && ledger.Version != 3) || ledger.Source != source || (ledger.Version==3)!=(ledger.Snapshot!=null))
+        if (ledger.Source!=source || !ledger.ValidFormat())
             throw new InvalidDataException();
         return ledger;
     }
