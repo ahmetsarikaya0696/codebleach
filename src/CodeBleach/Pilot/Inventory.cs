@@ -60,7 +60,8 @@ public static class Inventory
     public static string Resolve(string root, string relative)
     {
         foreach (var part in relative.Split('/')) CheckName(part);
-        var path = Path.Combine(root, relative);
+        // Ledger paths always use '/'. Return the same native spelling as directory enumeration.
+        var path = Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));
         Root(Path.GetDirectoryName(path)!);
         if (new FileInfo(path).LinkTarget != null || Directory.Exists(path)) throw new InvalidDataException();
         return path;
