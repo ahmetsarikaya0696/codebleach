@@ -12,7 +12,7 @@ public static class Inventory
 {
     const int Limit = 4 * 1024 * 1024;
     static readonly HashSet<string> TextTypes = new(
-        ".cs .razor .cshtml .js .ts .css .scss .sql .resx .json .xml .config .sln .slnx .csproj .props .targets .txt .md .html .yml .yaml .editorconfig .sh .ps1 .cmd .bat .gitignore .gitattributes".Split(' '), StringComparer.OrdinalIgnoreCase);
+        ".cs .razor .cshtml .hbs .handlebars .js .ts .css .scss .sql .resx .json .xml .config .sln .slnx .csproj .props .targets .txt .md .html .yml .yaml .editorconfig .sh .ps1 .cmd .bat .gitignore .gitattributes".Split(' '), StringComparer.OrdinalIgnoreCase);
     static readonly HashSet<string> Omit = new(
         ".git .hg .svn $tf $tf1 .tf .tfs .vs .idea .vscode bin obj node_modules packages .codebleach .codebleach-rules.json .nuget nuget.config .pfx .p12 .cer .pem .key .crt .zip .tar .gz .7z .rar .db .sqlite .mdf .bak .log .png .jpg .jpeg .ico .svg .gif .webp .user .suo".Split(' '), StringComparer.OrdinalIgnoreCase);
     static readonly UTF8Encoding Strict = new(false, true);
