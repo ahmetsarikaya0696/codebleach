@@ -99,6 +99,10 @@ public static class Scanner
             && literal.Token.Text=="\"\"") return true;
         if (value.IsKind(SyntaxKind.DefaultLiteralExpression) || value.IsKind(SyntaxKind.NullLiteralExpression)
             || value is DefaultExpressionSyntax) return true;
+        if (value is ObjectCreationExpressionSyntax creation &&
+            creation.Type.ToString() is "CancellationTokenSource" or "CancellationToken" &&
+            creation.ArgumentList?.Arguments.Count==0 && creation.Initializer==null) return true;
+        if (value is IdentifierNameSyntax identifier && identifier.Identifier.ValueText is "ct" or "fullName" or "adSoyad") return true;
         if (value is AwaitExpressionSyntax awaited) value=awaited.Expression;
         if (value is not (InvocationExpressionSyntax or MemberAccessExpressionSyntax or IdentifierNameSyntax
             or ConditionalAccessExpressionSyntax)) return false;
@@ -139,6 +143,7 @@ public static class Scanner
                     int op=hit.Index+hit.Length-1;
                     if ((extension is ".js" or ".ts" or ".razor" or ".cshtml" or ".json") &&
                         SourceRedaction.IsPlaceholder(text,op+1,extension)) continue;
+                    if (SourcePatterns.Runtime(text,op,hit.Groups["assignment"].Value,extension)) continue;
                     if (extension==".cs" && RuntimeAssignment(syntax.Value,offset+op)) continue;
                     if ((extension is ".razor" or ".cshtml") && text[op]=='=' &&
                         RazorDefault.Matches(text).Any(m=>m.Index<=op && op<m.Index+m.Length)) continue;
