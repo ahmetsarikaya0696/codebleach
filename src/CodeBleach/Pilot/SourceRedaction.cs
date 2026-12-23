@@ -42,20 +42,22 @@ internal static class SourceRedaction
         return Scanner.Sensitive.Matches(prefix).Any(m=>m.Groups["assignment"].Success && m.Index+m.Length==prefix.Length);
     }
 
-    static string CSharp(Item file,CancellationToken ct,bool contextual=false,SolutionSymbols? symbols=null,Dictionary<string,ExpressionSlot[]>? slots=null)
+    static string CSharp(Item file,CancellationToken ct,bool contextual=false,SolutionSymbols? symbols=null,Dictionary<string,ExpressionSlot[]>? slots=null,
+        Dictionary<string,Dictionary<string,int>>? isolation=null)
     {
         string text=file.Text;
         var source=SourceText.From(text);
-        var root=symbols?.Bind(file)?.SyntaxTree.GetRoot(ct) ?? CSharpSyntaxTree.ParseText(source,cancellationToken:ct).GetRoot(ct);
+        var projectModel=symbols?.Bind(file);
+        var root=projectModel?.SyntaxTree.GetRoot(ct) ?? CSharpSyntaxTree.ParseText(source,cancellationToken:ct).GetRoot(ct);
         var edits=new List<TextChange>();
-        SemanticModel? model=null;
-        if (contextual) EndpointExpressions.AddConstantUrls(root,edits,ct);
+        SemanticModel? model=projectModel;
+        if (contextual) EndpointExpressions.AddConstantUrls(root,edits,ct,projectModel);
         foreach (var literal in root.DescendantNodes().OfType<LiteralExpressionSyntax>())
         {
             ct.ThrowIfCancellationRequested();
             if (!literal.IsKind(SyntaxKind.StringLiteralExpression) || literal.ContainsDiagnostics) continue;
             if (contextual && (literal.Parent is ArgumentSyntax {Parent.Parent:BaseObjectCreationExpressionSyntax} &&
-                    RuntimeFlow.JwtLiteral(model??=symbols?.Bind(file) ?? CSharpSemantics.Bind(root.SyntaxTree),literal) ||
+                    RuntimeFlow.JwtLiteral(model??=CSharpSemantics.Bind(root.SyntaxTree),literal) ||
                 literal.Parent is BinaryExpressionSyntax fallback && fallback.IsKind(SyntaxKind.CoalesceExpression) &&
                     fallback.Right==literal && Scanner.HasSensitiveTarget(fallback)))
             {
@@ -71,7 +73,7 @@ internal static class SourceRedaction
                 !(contextual && EndpointExpressions.IndependentComparison(literal))) continue;
             bool sensitive=symbols?.SensitiveConstant(root.SyntaxTree,literal.Span)==true || Scanner.HasSensitiveTarget(literal) || Assignment(text,literal.SpanStart) ||
                 Scanner.Sensitive.IsMatch(literal.Token.ValueText);
-            if (contextual && !EndpointExpressions.CanReplace(literal) &&
+            if (contextual && !EndpointExpressions.CanReplace(literal,projectModel) &&
                 EndpointExpressions.IsAddress(literal.Token.ValueText)) continue;
             if (sensitive)
                 edits.Add(new(literal.Span,"\"\""));
@@ -89,7 +91,7 @@ internal static class SourceRedaction
             if (value.ContainsDiagnostics || value.Ancestors().Any(n=>n is BinaryExpressionSyntax or InterpolationSyntax)) continue;
             bool sensitive=Scanner.HasSensitiveTarget(value) || Assignment(text,value.SpanStart) ||
                 Scanner.Sensitive.IsMatch(value.ToString());
-            if (contextual && !EndpointExpressions.CanReplace(value) && EndpointExpressions.HasEndpoint(value)) continue;
+            if (contextual && !EndpointExpressions.CanReplace(value,projectModel) && EndpointExpressions.HasEndpoint(value)) continue;
             if (sensitive || contextual && EndpointExpressions.HasEndpoint(value))
                 edits.Add(new(value.Span,sensitive ? "\"\"" : EndpointExpressions.Placeholder));
         }
@@ -105,9 +107,13 @@ internal static class SourceRedaction
             var cleaned=Contacts(contextual ? ReviewEndpoints.Comment(comment) : comment);
             if (comment!=cleaned) edits.Add(new(trivia.FullSpan,cleaned));
         }
-        if (slots!=null && contextual && symbols?.Bind(file) is {} bound)
+        if (slots!=null && contextual && projectModel==null && isolation!=null)
+            isolation[file.Path]=new() { ["model-unavailable"]=1 };
+        if (slots!=null && contextual && projectModel is {} bound)
         {
-            var isolated=ExpressionIsolation.Collect(bound,root,ct);
+            var decisions=isolation==null ? null : new Dictionary<string,int>();
+            var isolated=ExpressionIsolation.Collect(bound,root,ct,decisions);
+            if (decisions is {Count:>0}) isolation![file.Path]=decisions;
             if (isolated.Length>0)
             {
                 foreach (var slot in isolated)
@@ -136,14 +142,15 @@ internal static class SourceRedaction
         ^(?<key>[ \t]*\$(?:server|connectionString|password|token)[ \t]*=[ \t]*)(?<q>["'])(?:[^"'$\r\n`]*?)\k<q>(?=[ \t]*;?[ \t]*\r?$)
         """,RegexOptions.Multiline|RegexOptions.CultureInvariant|RegexOptions.IgnoreCase,TimeSpan.FromSeconds(1));
 
-    internal static string Apply(Item file,CancellationToken ct,bool contextual=false,SolutionSymbols? symbols=null,Dictionary<string,ExpressionSlot[]>? slots=null)
+    internal static string Apply(Item file,CancellationToken ct,bool contextual=false,SolutionSymbols? symbols=null,Dictionary<string,ExpressionSlot[]>? slots=null,
+        Dictionary<string,Dictionary<string,int>>? isolation=null)
     {
         string text=file.Text;
         var ext=Path.GetExtension(file.Path).ToLowerInvariant();
         if (ext is not (".cs" or ".ps1" or ".js" or ".ts" or ".cshtml" or ".razor" or ".json" or ".txt" or ".md" or ".html" or ".hbs" or ".handlebars" or ".scss" or ".css"))
             return text;
         if (text.Contains("PRIVATE KEY",StringComparison.OrdinalIgnoreCase)) return text;
-        if (contextual && ext==".cs") return CSharp(file,ct,true,symbols,slots);
+        if (contextual && ext==".cs") return CSharp(file,ct,true,symbols,slots,isolation);
         if (contextual && ext is ".razor" or ".cshtml")
             text=RazorRedaction.Apply(file,ct);
         else if (ext!=".ps1" && text.Contains("://",StringComparison.Ordinal))

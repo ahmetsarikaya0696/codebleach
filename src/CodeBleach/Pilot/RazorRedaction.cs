@@ -30,13 +30,15 @@ internal static class RazorRedaction
 
     internal sealed class ScanView
     {
+        internal RazorGeneratedMap Map {get;private set;}=new();
+        internal string ContextAt(int offset)=>Map.ContextAt(offset);
         internal HashSet<(int Start,int Length)> Qualifiers {get;}=[];
         internal HashSet<(int Start,int Length)> Members {get;}=[];
         internal HashSet<int> RuntimeOperators {get;}=[];
         internal HashSet<int> SecretTargets {get;}=[];
         internal List<(int Start,string Value)> Values {get;}=[];
         internal void Clear()
-        { Qualifiers.Clear(); Members.Clear(); RuntimeOperators.Clear(); SecretTargets.Clear(); Values.Clear(); }
+        { Map=new(); Qualifiers.Clear(); Members.Clear(); RuntimeOperators.Clear(); SecretTargets.Clear(); Values.Clear(); }
     }
 
     internal static HashSet<int> FrameworkOffsets(Item file) =>
@@ -57,6 +59,7 @@ internal static class RazorRedaction
         var doc=Engine.Value.ProcessDesignTime(RazorSourceDocument.Create(file.Text,path),
             FileKinds.GetFileKindFromFilePath(path),[],[]);
         if (doc.GetSyntaxTree().Diagnostics.Any(d=>d.Severity==RazorDiagnosticSeverity.Error)) return;
+        var proseNodes=new HashSet<IntermediateNode>();
         var pending=new Stack<(IntermediateNode Node,IntermediateNode? Parent)>();
         pending.Push((doc.GetDocumentIntermediateNode(),null));
         while (pending.TryPop(out var pair))
@@ -70,8 +73,18 @@ internal static class RazorRedaction
                 return;
             }
             foreach (var child in node.Children) pending.Push((child,node));
+            // Punctuation may be executable syntax in a script or style block.
+            // Extend prose matching only for direct children of normal markup.
+            if (node is MarkupElementIntermediateNode element &&
+                !string.Equals(element.TagName,"script",StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(element.TagName,"style",StringComparison.OrdinalIgnoreCase))
+                foreach (var child in node.Children.OfType<HtmlContentIntermediateNode>()) proseNodes.Add(child);
             if (node.Source is not { } source || source.FilePath!=path || source.Length==0) continue;
             int start=source.AbsoluteIndex;
+            if (view!=null && node is HtmlAttributeIntermediateNode { Children:[HtmlAttributeValueIntermediateNode] })
+                view.Map.Markup(start,source.Length,"razor-static-attribute");
+            if (view!=null && node is IntermediateToken && parent is HtmlContentIntermediateNode)
+                view.Map.Markup(start,source.Length,"razor-static-content");
             // A static cshtml attribute is lowered to a single HTML token, while
             // a component gets an attribute node. Never mask part of a mixed value.
             if (changes!=null && (node is HtmlAttributeIntermediateNode { Children:[HtmlAttributeValueIntermediateNode] } ||
@@ -84,10 +97,11 @@ internal static class RazorRedaction
             }
             if (changes!=null && node is IntermediateToken html && parent is HtmlContentIntermediateNode &&
                 start>0 && file.Text[start-1]=='>' && start+source.Length<file.Text.Length &&
-                file.Text[start+source.Length]=='<' && html.Content==file.Text.Substring(start,source.Length) &&
+                file.Text[start+source.Length]=='<' &&
+                html.Content==file.Text.Substring(start,source.Length) &&
                 html.Content.IndexOfAny(['<','>','@','{','}'])<0)
             {
-                string masked=ReviewEndpoints.Prose(html.Content);
+                string masked=proseNodes.Contains(parent) ? StaticProse(html.Content) : ReviewEndpoints.Prose(html.Content);
                 if (masked!=html.Content) changes.Add(new(new(start,source.Length),masked));
             }
             if (view!=null && node is DirectiveTokenIntermediateNode &&
@@ -103,6 +117,7 @@ internal static class RazorRedaction
                 node.Children is not [IntermediateToken { Source:{ } token } part] ||
                 token.FilePath!=path || !file.Text.AsSpan(token.AbsoluteIndex,token.Length).SequenceEqual(part.Content))
                 continue;
+            view?.Map.Fragment(token.AbsoluteIndex,token.Length);
             var (prefix,suffix)=node is not CSharpCodeIntermediateNode
                 ? ("class C { object Value() => ","; }")
                 : parent is ClassDeclarationIntermediateNode
@@ -176,6 +191,31 @@ internal static class RazorRedaction
                     changes.Add(new(new(shift+literal.SpanStart,literal.Span.Length),replacement));
             }
         }
+        if (view!=null) view.Map.Bind(doc,file,path,symbols,view.Members,ct);
+    }
+
+    static readonly Regex Words=new(@"\S+",RegexOptions.CultureInvariant,TimeSpan.FromSeconds(1));
+
+    // Preserve punctuation around an isolated complete address. Never edit
+    // just a hostname prefix of a dynamic path, template or query string.
+    static string StaticProse(string content)
+    {
+        var masked=ReviewEndpoints.Prose(content);
+        if (!masked.Contains('.') && !masked.Contains(':') && !masked.Contains('&')) return masked;
+        return Words.Replace(masked,match=>
+        {
+            var word=match.Value;
+            if (!word.Contains('.') && !word.Contains(':') && !word.Contains('&')) return word;
+            int end=word.Length;
+            while (end>0 && word[end-1] is '.' or ',' or ';' or '!') end--;
+            int start=0;
+            if (end>2 && (word[0],word[end-1]) is ('(',')') or ('[',']') or ('"','"') or ('“','”'))
+            { start++; end--; }
+            if (end<=start) return word;
+            var core=WebUtility.HtmlDecode(word[start..end]);
+            return ReviewEndpoints.Prose(core)=="REDACTED_ENDPOINT" && core!="REDACTED_ENDPOINT"
+                ? word[..start]+"REDACTED_ENDPOINT"+word[end..] : word;
+        });
     }
 
     static bool Endpoint(string value)

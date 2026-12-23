@@ -8,6 +8,7 @@ namespace CodeBleach.Pilot;
 public sealed record ExportNotes(bool SkippedLocalNuget,int AutoExcluded,int ExplicitExclusions,
     Dictionary<string,string> Omitted)
 {
+    public Dictionary<string,Dictionary<string,int>>? Isolation {get;init;}
     public Dictionary<string,LockDetail>? Details {get; init;}
 }
 
@@ -20,7 +21,32 @@ public sealed record LockDetail(string Phase,string Shape,int? Line)
 
 internal static class DevelopmentReport
 {
-    sealed record Entry(string Id,string Mode,string Reason,string State,string? MaskedPath,LockDetail? Detail);
+    sealed record Entry(string Id,string Mode,string Reason,string State,string? MaskedPath,LockDetail? Detail,
+        Dictionary<string,int>? Isolation);
+
+    // Never concatenate paths, source text or compiler messages into the aggregate.
+    // Counts from the raw and decoded scans can refer to the same source line.
+    static object Summary(List<Entry> entries)
+    {
+        var locked=entries.Where(e=>e.Mode=="locked" && e.Detail!=null).ToArray();
+        var sites=locked.SelectMany(e=>e.Detail!.Findings.Select(f=>(e.Id,Site:f))).ToArray();
+        return new
+        {
+            filesWithFindings=sites.Select(s=>s.Id).Distinct().Count(),
+            truncatedFiles=locked.Count(e=>e.Detail!.Truncated),
+            isolatedFiles=entries.Count(e=>e.Mode=="protected-expressions"),
+            isolatedThenLocked=locked.Count(e=>e.Isolation?.ContainsKey("isolated")==true),
+            decisions=entries.SelectMany(e=>e.Isolation ?? []).GroupBy(pair=>pair.Key)
+                .ToDictionary(g=>g.Key,g=>g.Sum(p=>p.Value)),
+            findings=sites.GroupBy(s=>new {s.Site.Rule,s.Site.Shape,s.Site.SyntaxContext})
+                .Select(g=>new
+                {
+                    g.Key.Rule,g.Key.Shape,g.Key.SyntaxContext,
+                    hits=g.Count(), files=g.Select(s=>s.Id).Distinct().Count(),
+                    knownLines=g.Where(s=>s.Site.Line!=null).Select(s=>(s.Id,s.Site.Line)).Distinct().Count()
+                }).OrderByDescending(r=>r.files).ThenByDescending(r=>r.hits).ToArray()
+        };
+    }
     static readonly JsonSerializerOptions Json=new()
     {
         PropertyNamingPolicy=JsonNamingPolicy.CamelCase,
@@ -51,15 +77,16 @@ internal static class DevelopmentReport
         var actual=StandIns.Read(output,book,ct).Where(f=>f.Decision!="excluded")
             .ToDictionary(f=>f.Path,StringComparer.Ordinal);
         var entries=new List<Entry>();
-        void Add(string path,string mode,string reason,string state,LockDetail? detail=null) =>
-            entries.Add(new($"F{entries.Count+1:D5}",mode,reason,state,diagnostics ? path : null,diagnostics ? detail : null));
+        void Add(string path,string mode,string reason,string state,LockDetail? detail=null,Dictionary<string,int>? isolation=null) =>
+            entries.Add(new($"F{entries.Count+1:D5}",mode,reason,state,diagnostics ? path : null,diagnostics ? detail : null,diagnostics ? isolation : null));
         foreach (var file in book.Files.OrderBy(f=>f.Mask,StringComparer.Ordinal))
         {
             ct.ThrowIfCancellationRequested();
             var (mode,reason)=Classify(book,file);
             var state=!actual.Remove(file.Mask,out var found) ? "missing" :
                 Ledger.Hash(found.Bytes)==file.ExportHash ? "unchanged" : "modified";
-            Add(file.Mask,mode,reason,state,solution.Notes?.Details?.GetValueOrDefault(file.Path));
+            Add(file.Mask,mode,reason,state,solution.Notes?.Details?.GetValueOrDefault(file.Path),
+                solution.Notes?.Isolation?.GetValueOrDefault(file.Path));
         }
         foreach (var path in solution.Generated.Keys.Order(StringComparer.Ordinal))
             Add(path,"locked","generated","unchanged");
@@ -77,6 +104,7 @@ internal static class DevelopmentReport
             untracked=actual.Count,
             modes=entries.GroupBy(e=>e.Mode).ToDictionary(g=>g.Key,g=>g.Count()),
             reasons=entries.GroupBy(e=>e.Reason).ToDictionary(g=>g.Key,g=>g.Count()),
+            diagnosticSummary=diagnostics ? Summary(entries) : null,
             files=diagnostics ? entries : null
         },Json);
     }

@@ -2,7 +2,7 @@
 
 .NET 10 SDK ve güvenilir Gitleaks 8.24.3 ile test edildi. Gitleaks'i kaynak ağacının dışında tutun. Çalıştırılabilir dosya PATH üzerinde yoksa mutlak yolunu CODEBLEACH_GITLEAKS ortam değişkenine veya --gitleaks seçeneğine verin.
 
-> **USB ile geri dönüş için sayfanın sonundaki Pilot.26 adımlarını kullanın.** İlk dışa aktarmada `--snapshot` ve `--state` birlikte gerekir. Aşağıdaki tek yönlü örnekler oturum kaydetmez.
+> **USB ile geri dönüş için sayfanın sonundaki Pilot.27 adımlarını kullanın.** İlk dışa aktarmada `--snapshot` ve `--state` birlikte gerekir. Aşağıdaki tek yönlü örnekler oturum kaydetmez.
 
 ## PowerShell ile kullanım
 
@@ -53,7 +53,7 @@ Yalnızca inceleyip izin verdiğiniz çıktı dosyalarını paylaşın. Durum di
 Silme veya taşıma varsa ve bunu onaylıyorsanız komutun sonuna --allow-delete ekleyin. Değişiklikler review/codebleach- ile başlayan ayrı bir dalın çalışma dizinine yazılır. Yeni dosyalar git diff çıktısında görünmeyebilir. git status ile bunları da inceleyin. Otomatik commit, merge veya push yapılmaz.
 
 - Kaynakta aynı satır değişmişse işlem durur. Kaynağın temiz olması ve başlangıç commit'inin mevcut dalın geçmişinde yer alması gerekir.
-- Üretilen NuGet.Config, _local paketleri ve yer tutucular kilitlidir. Temizlenen MSBuild dosyaları da Pilot.26 snapshot modunda doğrulanabilen sınırlı paket işlemleri dışında kilitlidir. Bunların düzenlenmesi veya eksilmesi geri almayı durdurur. Sentetik alan adı içeren dosyaları elle inceleyin.
+- Üretilen NuGet.Config, _local paketleri ve yer tutucular kilitlidir. Temizlenen MSBuild dosyaları da Pilot.27 snapshot modunda doğrulanabilen sınırlı paket işlemleri dışında kilitlidir. Bunların düzenlenmesi veya eksilmesi geri almayı durdurur. Sentetik alan adı içeren dosyaları elle inceleyin.
 - İçe aktarımda bin, obj, .git ve .vs klasörleri taşınmaz. Yeni bağlantılar ve beklenmeyen ikili dosyalar kabul edilmez. Derleme çıktılarını paylaşmayın.
 
 ## Uygulama ayarları
@@ -194,23 +194,24 @@ Yalnızca paylaşım izni varsa, içerikleri ve özel paket adlarını inceledik
 
 Onay sırasında aynı değişiklikler ve kaynak HEAD yeniden denetlenir. Silme ve taşımalar ayrıca --allow-delete ister. İlk denemede bu seçeneği kullanmayın. Yeni dosyalar git diff çıktısında görünmeyebilir. Bunları tek tek inceleyin. İşlem asıl dalı değiştirmez. Geri çevrilmiş isimleri içeren inceleme ağacı gizlidir. Doğrulama ve testlerden sonra birleştirme kararı size aittir.
 
-## Pilot.26 · Git olmadan korumalı snapshot ve USB dönüşü
+## Pilot.27 · Git olmadan korumalı snapshot ve USB dönüşü
 
 Pilot.20'nin kaydı tüm düzenlenebilir dosyaların Git indeksinde bulunmasını gerektiriyordu. Git durumunun temiz olması bunu garanti etmez. Örneğin yok sayılan yerel bir .cs dosyası taramaya girerse eski kayıt reddedilir. Pilot.21 bu durumu sentetik testte yeniden üretir ve PROTECTED_SOURCE_NOT_TRACKED koduyla raporlar. Gerçek kullanıcı projesindeki tekil neden kaynak dosyaları incelenmeden kesinleşmemiştir.
 
 --snapshot ile kaynak Git deposu olmak zorunda değildir. Commit ve stash gerekmez. Kaynakta var olan düzenlenebilir dosyaların başlangıç baytları ve redaksiyon sonrası metinleri yalnızca şifreli DPAPI kaydında bulunur. Üretilen kopyada eşleme dosyası yoktur. Aynı Windows kullanıcısı ve aynı kaynak/çıktı yolu gerekir. Pilot.20'nin başarısız veya tek yönlü çıktıları yeni oturuma çevrilemez.
 
-    $cb = 'C:\Tools\CodeBleach26\tool\codebleach.exe'
-    $rules = 'C:\Tools\CodeBleach26\rules.json'
+    $cb = 'C:\Tools\CodeBleach27\tool\codebleach.exe'
+    $rules = 'C:\Tools\CodeBleach27\rules.json'
     $solution = (Read-Host 'SLNX tam yolu').Trim().Trim('"')
     if (-not $solution) { throw 'SLNX yolu boş olamaz' }
     foreach ($path in @($cb, $rules, $solution)) {
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Dosya bulunamadı $path" }
     }
     $solution = (Resolve-Path -LiteralPath $solution).Path
+    # SLNX bir alt klasördeyse bu satıra projenin gerçek kökünü yazın.
     $sourceRoot = Split-Path -Parent $solution
-    $state = Join-Path $env:LOCALAPPDATA 'CodeBleach\Sessions\Project16'
-    $output = 'C:\Anonim\Project16'
+    $state = Join-Path $env:LOCALAPPDATA 'CodeBleach\Sessions\Project17'
+    $output = 'C:\Anonim\Project17'
     if ((Test-Path -LiteralPath $state) -or (Test-Path -LiteralPath $output)) { throw 'Yeni bir oturum ve çıktı yolu seçin' }
     New-Item -ItemType Directory -Path 'C:\Anonim' -Force | Out-Null
     & $cb solution $solution --root $sourceRoot --rules $rules --skip-local-nuget --auto-exclude --redact-source --stub-blocked --snapshot --state $state -o $output
@@ -218,12 +219,13 @@ Pilot.20'nin kaydı tüm düzenlenebilir dosyaların Git indeksinde bulunmasın�
     & $cb solution-import $sourceRoot $state $output --dry-run --diagnostics
     if ($LASTEXITCODE) { throw 'Önizleme başarısız' }
     & $cb solution-import $sourceRoot $state $output --list-locked
+    if ($LASTEXITCODE) { throw 'Kilit denetimi başarısız' }
 
-Solution kaynak kökünün altındaysa $sourceRoot değerini doğru bağımsız köke ayarlayın. C:\Anonim üst klasörü mevcut olmalıdır. Yalnızca paylaşım kontrolü ve izni tamamlanan Project16 dizinini USB'ye/ayrı private depoya taşıyın. DPAPI, rules.json, orijinal kaynak ve tanılama çıktıları ilk bilgisayarda kalır. GitHub'daki snapshot'ta korumalı dosyaların baytları ve satır sonları korunmalıdır. Başka bilgisayarda Git zorunlu değildir. Dışa aktarılan dosyaların eksiksiz geri geldiğini kontrol edin.
+Solution kaynak kökünün altındaysa $sourceRoot değerini doğru bağımsız köke ayarlayın. C:\Anonim üst klasörü mevcut olmalıdır. Yalnızca paylaşım kontrolü ve izni tamamlanan Project17 dizinini USB'ye/ayrı private depoya taşıyın. DPAPI, rules.json, orijinal kaynak ve tanılama çıktıları ilk bilgisayarda kalır. GitHub'daki snapshot'ta korumalı dosyaların baytları ve satır sonları korunmalıdır. Başka bilgisayarda Git zorunlu değildir. Dışa aktarılan dosyaların eksiksiz geri geldiğini kontrol edin.
 
 ### Önce düzenleme sınırlarını öğrenin
 
-Pilot.26 yeni snapshot oturumlarını biçim 6 ile kaydeder. Eski oturumun yetkileri kendiliğinden genişlemez. Önceki sürümde başlanmış işi o sürümle tamamlayın. Yeni özellikleri denemek için özgün kaynaktan farklı bir çıktı ve oturum diziniyle başlayın. Eski okuyucuların biçim 6 oturumunu açamaması kasıtlıdır.
+Pilot.27 yeni snapshot oturumlarını biçim 7 ile kaydeder. Eski oturumun yetkileri kendiliğinden genişlemez. Önceki sürümde başlanmış işi o sürümle tamamlayın. Yeni özellikleri denemek için özgün kaynaktan farklı bir çıktı ve oturum diziniyle başlayın. Eski okuyucuların biçim 7 oturumunu açamaması kasıtlıdır.
 
 Aşağıdaki raporu yalnız ilk bilgisayarda çalıştırın. `--diagnostics` olmadan dosya yolları ve dosya satırları gösterilmez.
 
@@ -254,9 +256,24 @@ Kritik kilitlerin yerel ayrıntıları için aşağıdaki komutu kullanın. Ayr�
 
 Bu numara belirtilen aşamadaki kaynak satırıdır. Gitleaks ve proje budama bulgularında boş kalabilir. Eski oturumlarda bu ayrıntı yoktur. Yerel raporu dışarı taşımayın.
 
-### Pilot.26 kapsamı
+### Pilot.27 kapsamı
 
-- Biçim 6, özgün ifade konumlarını, işaret sırasını ve başlangıç baytlarını yalnızca ilk bilgisayardaki DPAPI kaydında saklar. İşaretin kopyalanması, başka bir metoda taşınması veya değişmesi reddedilir. Geri yükleme öncesinde geçerli kaynak sözdizimi gerekir. Ayrı satırlardaki yerel düzenlemeler üç yönlü birleştirmeden geçer.
+Aynı adres kaynak metinde ve çözümlenmiş sabit değerde iki kez sayılabilir. Öncelikleri belirlerken her satırdaki `files` sayısına bakın. Grupları toplamayın. `hits` tarama bulgularını, `knownLines` ise konumu bilinen farklı dosya ve satır çiftlerini sayar. Aynı satır birden fazla değer içerebilir. `truncatedFiles` sıfırdan büyükse sayılar alt sınırdır.
+
+    $r.diagnosticSummary | Select-Object filesWithFindings, truncatedFiles, isolatedFiles, isolatedThenLocked
+    $r.diagnosticSummary.findings | Select-Object -First 15 | Format-Table files, hits, knownLines, rule, shape, syntaxContext -Wrap
+    $r.diagnosticSummary.decisions
+    $r.files | Where-Object { $_.mode -eq 'locked' -and $_.isolation } |
+        Select-Object maskedPath, reason, isolation | Format-List
+
+`isolatedFiles` korunmuş ifadelerle döndürülebilen dosyaları gösterir. `isolatedThenLocked` ifade ayrıldıktan sonra başka bir engelin kaldığı dosyaları sayar. `decisions` içindeki `isolated` ifade adedidir. `runtime-read` doğrulanmış çalışma zamanı okumasını, `unverified-constructor` doğrulanamayan ya da desteklenmeyen kurucuyu gösterir. `model-unavailable`, `unsupported-directive`, `reserved-marker` ve `syntax-errors` dosyanın tümünde ifade ayırmayı durdurur. Yerel raporun tamamını paylaşmayın.
+
+- Biçim 7, değişmemiş `#nullable`, `#region` ve `#endregion` yönergeleriyle sınırlı çalışır. Koşullu derlemede ifade ayırma uygulanmaz. İşaret metnindeki `CB26_` önceki gösterimle uyumludur. Düzenleme sırasında işaretin içeriğini, ait olduğu bildirimi veya çevresindeki yönergeleri değiştirmeyin.
+- SDK varsayılan ad alanlarının bir alt kümesi yalnız proje dosyasında açıkça etkinse eklenir. Yapılandırma okumaları, nesne başlatıcıları, null uyarısı bastırılmış ifadeler ve doğrulanmış JWT kurucuları incelenir. İçeri aktarma öncesinde değişiklik varsa diğer düzenlenebilir C# ve Razor dosyaları da yeni bağlamda taranır.
+- Metot gövdelerinde ulaşabilen atamalar ve doğrudan bağlanabilen çağrı argümanları geriye doğru izlenir. Yakalamalar ve özel durum yollarında olası kaynaklar birlikte değerlendirilir. Karmaşık grafiklerde güvenli sınır aşılırsa işlem durabilir.
+- Razor tarafından üretilen C# kodunda yalnız kaynak metinle birebir eşleşen konumlar ek bağlama kanıtı sağlar. Şablonların kodu çalıştırılmaz. Dinamik içerik veya doğrulanamayan üyeler kilitli kalabilir.
+
+- Biçim 7, özgün ifade konumlarını, işaret sırasını ve başlangıç baytlarını yalnızca ilk bilgisayardaki DPAPI kaydında saklar. İşaretin kopyalanması, başka bir metoda taşınması veya değişmesi reddedilir. Geri yükleme öncesinde geçerli kaynak sözdizimi gerekir. Ayrı satırlardaki yerel düzenlemeler üç yönlü birleştirmeden geçer.
 - Çözümdeki en fazla 256 proje için en yakın proje klasörü ve doğrudan, koşulsuz MSBuild ProjectReference bağlantıları kullanılır. Koşullar, özel Compile öğeleri, dolaylı import ve hedefler değerlendirilmez. Her proje kendi Roslyn derlemesine sahiptir. Döngüdeki projelerde dosya içi analiz sürer.
 - Statik olarak çözülen kaynak metotları, dönüşler, çağrı argümanları ve bazı alan ilk değerleri üzerinden hassas metinler geriye doğru izlenir. Dinamik çağrılar, yansıma, dış kütüphaneler ve her olası atama zinciri kapsanmaz. Yalnız desteklenen JWT kurucu, yapılandırma ve metot ifadeleri izole edilir. Riskli bir dosya kilitli kalabilir.
 - Aynı adlı .razor.cs dosyasında tek bir uygun partial sınıf bulunduğunda Razor kodu bu sınıfın ad alanında incelenir. Genel türler ve belirsiz bileşenlerde daha dar çözümleme uygulanır.
@@ -266,8 +283,8 @@ Bu numara belirtilen aşamadaki kaynak satırıdır. Gitleaks ve proje budama bu
         ForEach-Object { $_.detail.findings } | Group-Object shape, syntaxContext |
         Sort-Object Count -Descending | Select-Object Count, Name
 
-- Kaynakta tanımlanmış bir özelliğe erişim, yalnızca Roslyn ilgili yerel değişkeni veya parametreyi ve özelliği doğrularsa adres taramasından ayrılır. Aynı satırdaki diğer değerler denetlenir.
-- Statik adres karşılaştırmaları, yalnızca adres içeren en fazla 128 elemanlı diziler, desteklenen yorumlar ve bağımsız Razor metinlerinde maskeleme yapılır. Birleşik adreslerde yol, sorgu ve parçalar açıkta bırakılmamalıdır. Dinamik içerik kilitli kalabilir.
+- Kaynakta tanımlanmış bir özelliğe erişim, yalnızca Roslyn alıcıyı ve erişim zincirindeki kaynak özelliklerini doğrularsa adres taramasından ayrılır. Aynı satırdaki diğer değerler denetlenir.
+- Statik adres karşılaştırmaları, yalnızca tam adres içeren en fazla 4096 elemanlı diziler ve desteklenen koleksiyonlar, desteklenen yorumlar ve bağımsız Razor metinlerinde maskeleme yapılır. Birleşik adreslerde yol, sorgu ve parçalar açıkta bırakılmamalıdır. Dinamik içerik kilitli kalabilir.
 - JWT kurucusunun belirli sabit metin parametreleri ve hassas atamalardaki sabit yedek metin maskelenir. Doğrulanmış yapılandırma anahtarları için aynı blokta tek atamalı yerel değişkenler incelenir. Yeniden atama ve yakalama bu izni kaldırır. Tüm metotlar ve proje bağımlılıkları için genel veri akışı analizi yapılmaz.
 - Maskeli yorum ve Razor metinlerinin satırlarını değiştirmeyin. Önizleme sırasında onaylanan değişiklikleri geri yüklenen özel inceleme dizininde karşılaştırın.
 
@@ -284,12 +301,12 @@ Bu numara belirtilen aşamadaki kaynak satırıdır. Gitleaks ve proje budama bu
 - `--diagnostics` dosya yollarını gösterebilir. Çıktıyı paylaşmayın. Yeniden oluşturulan kaynakları yalnızca erişim izinlerini destekleyen yerel bir diskte tutun.
 - Başka makineden gelen değişiklikleri onaylamadan önce anonim kopyadaki farkları inceleyin. Proje, derleme betiği ve paket değişikliklerini incelemeden IDE'de açmayın veya çalıştırmayın.
 
-Geliştirme tamamlandığında yerel Project16 kopyasının yedeğini alın, güncel anonim çıktıyı aynı yola yerleştirin. Önizleme son satırındaki özet güncel değişiklik planına bağlıdır.
+Geliştirme tamamlandığında yerel Project17 kopyasının yedeğini alın, güncel anonim çıktıyı aynı yola yerleştirin. Önizleme son satırındaki özet güncel değişiklik planına bağlıdır.
 
     & $cb solution-import $sourceRoot $state $output --dry-run --diagnostics
     if ($LASTEXITCODE) { throw 'Önizleme başarısız' }
     $digest = Read-Host 'Son önizleme özeti'
-    $review = Join-Path $env:LOCALAPPDATA 'CodeBleach\Review16'
+    $review = Join-Path $env:LOCALAPPDATA 'CodeBleach\Review17'
     & $cb solution-import $sourceRoot $state $output --approve $digest $review --diagnostics
     if ($LASTEXITCODE) { throw 'Geri dönüş başarısız' }
 

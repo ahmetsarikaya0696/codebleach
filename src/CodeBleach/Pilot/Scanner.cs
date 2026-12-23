@@ -66,12 +66,26 @@ public static class Scanner
         {
             if (!hit.Value.Contains('.') || !char.IsLetter(hit.Value[0])) continue;
             var token=model.SyntaxTree.GetRoot().FindToken(offset+hit.Index);
-            if (token.SpanStart!=offset+hit.Index || token.Parent is not IdentifierNameSyntax id ||
-                id.Parent is not MemberAccessExpressionSyntax member || member.Expression!=id ||
-                member.Span.Length!=hit.Length || member.ContainsDiagnostics ||
-                model.GetSymbolInfo(id).Symbol is not (IParameterSymbol or ILocalSymbol) ||
-                model.GetSymbolInfo(member).Symbol is not IPropertySymbol {IsStatic:false} property ||
-                !property.Locations.Any(l=>l.IsInSource)) continue;
+            if (token.SpanStart!=offset+hit.Index || token.Parent is not IdentifierNameSyntax id) continue;
+            var exact=id.Ancestors().FirstOrDefault(n=>n.SpanStart==id.SpanStart && n.Span.Length==hit.Length &&
+                n is QualifiedNameSyntax or MemberAccessExpressionSyntax);
+            if (exact==null || exact.ContainsDiagnostics || exact.ContainsDirectives) continue;
+            if (exact is QualifiedNameSyntax name)
+            {
+                if (name.Ancestors().OfType<UsingDirectiveSyntax>().FirstOrDefault() is not {Alias:null,Name:{ } imported} ||
+                    model.GetSymbolInfo(name).Symbol is not INamespaceSymbol ||
+                    model.GetSymbolInfo(imported).Symbol is not INamespaceSymbol) continue;
+            }
+            else
+            {
+                if (model.GetSymbolInfo(id).Symbol is not (IParameterSymbol or ILocalSymbol or
+                    IFieldSymbol { IsStatic:false } or IPropertySymbol { IsStatic:false })) continue;
+                ExpressionSyntax current=(ExpressionSyntax)exact;
+                while (current is MemberAccessExpressionSyntax access && access.IsKind(SyntaxKind.SimpleMemberAccessExpression) &&
+                    model.GetSymbolInfo(access).Symbol is IPropertySymbol {IsStatic:false,Type.TypeKind:not (TypeKind.Error or TypeKind.Dynamic)} property &&
+                    property.Locations.Any(l=>l.IsInSource)) current=access.Expression;
+                if (current!=id) continue;
+            }
             yield return (hit.Index,hit.Length);
         }
     }
@@ -151,7 +165,24 @@ public static class Scanner
             },
             _ => null
         };
-        return name!=null && Sensitive.Matches(name+"=").Any(m=>m.Groups["assignment"].Success);
+        return name!=null && SensitiveKey(name);
+    }
+
+    static bool SensitiveKey(string name) =>
+        Sensitive.Matches(name+"=").Any(m=>m.Groups["assignment"].Success);
+
+    // A configuration read can be safe while an earlier write through a
+    // constant alias is not. Prove the key independently of the receiver.
+    internal static bool SensitiveIndexerWrite(AssignmentExpressionSyntax write,SemanticModel model)
+    {
+        var arguments=write.Left switch
+        {
+            ElementAccessExpressionSyntax access => access.ArgumentList,
+            ImplicitElementAccessSyntax access => access.ArgumentList,
+            _ => null
+        };
+        return arguments is {Arguments:[var argument]} &&
+            model.GetConstantValue(argument.Expression).Value is string key && SensitiveKey(key);
     }
 
     // Check only the operator that triggered the match. Never exempt an entire line,
@@ -237,7 +268,9 @@ public static class Scanner
             var text=Decode(raw);
             string? Context(Match match)
             {
-                if (extension!=".cs" || !sourceLine || raw!=text) return null;
+                if (!sourceLine || raw!=text) return null;
+                if (extension is ".razor" or ".cshtml") return razor.Value.ContextAt(offset+match.Index);
+                if (extension!=".cs") return null;
                 var token=syntax.Value.GetRoot().FindToken(offset+match.Index);
                 if (!token.Span.Contains(offset+match.Index)) return "trivia";
                 return string.Join("/",token.Parent?.AncestorsAndSelf().Take(4).Select(n=>n.Kind().ToString()) ?? []);
@@ -389,6 +422,10 @@ public static class Scanner
         var model=semantics.Value;
         foreach (var node in tree.GetRoot().DescendantNodes().OfType<ExpressionSyntax>())
         {
+            if (node is AssignmentExpressionSyntax write && SensitiveIndexerWrite(write,model) &&
+                !RuntimeAssignment(model,write.OperatorToken.SpanStart,true))
+                yield return new(number,write.GetLocation().GetLineSpan().StartLinePosition.Line+1,
+                    "personal-or-secret","block") { Shape="sensitive-indexer-write", Category="credential-assignment" };
             if (node is IdentifierNameSyntax or MemberAccessExpressionSyntax &&
                 HasSensitiveTarget(node) && model.GetConstantValue(node).Value is string { Length:>0 })
                 yield return new(number,node.GetLocation().GetLineSpan().StartLinePosition.Line+1,

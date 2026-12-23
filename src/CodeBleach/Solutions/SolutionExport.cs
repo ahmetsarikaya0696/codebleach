@@ -151,6 +151,7 @@ public static class SolutionExport
             // An explicit per-file stub can preserve a reviewed application contract.
             var originals=new Dictionary<string,string>();
             var expressions=new Dictionary<string,ExpressionSlot[]>();
+            var isolation=new Dictionary<string,Dictionary<string,int>>(StringComparer.Ordinal);
             var stubs=new Dictionary<string,string>(input.Stubs ?? new(),StringComparer.Ordinal);
             int replaced=0;
             foreach (var file in files.Where(i=>i.Decision=="text"))
@@ -205,7 +206,7 @@ public static class SolutionExport
                     ct.ThrowIfCancellationRequested();
                     var file=files[i];
                     if (file.Decision!="text" || stubs.ContainsKey(file.Path)) continue;
-                    var clean=SourceRedaction.Apply(file,ct,snapshot,symbols,snapshot ? expressions : null);
+                    var clean=SourceRedaction.Apply(file,ct,snapshot,symbols,snapshot ? expressions : null,snapshot ? isolation : null);
                     if (clean==file.Text) continue;
                     // Bind the pre-scrub bytes to the ledger. Preserve any earlier XML hash.
                     if (state!=null) originals.TryAdd(file.Path,Ledger.Hash(file.Bytes));
@@ -362,7 +363,7 @@ public static class SolutionExport
                                         throw Inventory.Failure("EXPRESSION_ROUNDTRIP_FAILED",path);
                                     snapshotData.Expressions.Add(path,slots);
                                 }
-                        var notes=new ExportNotes(skipLocalNuget,counts.Values.Sum(),exclude.Count,omittedPaths) {Details=omittedDetails};
+                        var notes=new ExportNotes(skipLocalNuget,counts.Values.Sum(),exclude.Count,omittedPaths) {Details=omittedDetails,Isolation=snapshot ? isolation : null};
                         session=session with { Solution=session.Solution! with { Notes=notes } };
                         Console.WriteLine($"Protected source files: {session.Files.Count(f=>f.Synthetic)} locked. Use solution-import SOURCE STATE OUTPUT --list-locked locally.");
                         Directory.CreateDirectory(state);

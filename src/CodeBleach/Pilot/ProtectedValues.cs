@@ -28,11 +28,12 @@ internal static class ProtectedValues
             _ => false
         };
 
-    static bool TryTokens(byte[] bytes,out SyntaxToken[] tokens)
+    static bool TryTokens(byte[] bytes,out SyntaxToken[] tokens,bool sealedExpressions)
     {
         var root=CSharpSyntaxTree.ParseText(Strict.GetString(bytes)).GetRoot();
         tokens=[];
-        if (root.ContainsDiagnostics || root.ContainsDirectives || root.ContainsSkippedText) return false;
+        if (ExpressionIsolation.InvalidSyntax(root) ||
+            root.ContainsDirectives && (!sealedExpressions || !ExpressionIsolation.SafeDirectives(root))) return false;
         tokens=root.DescendantTokens().ToArray();
         return true;
     }
@@ -40,8 +41,8 @@ internal static class ProtectedValues
     internal static bool TryMerge(byte[] original,byte[] masked,byte[] incoming,out byte[] restored,bool allowExistingMarkers=true,bool sealedExpressions=false)
     {
         restored=[];
-        if (!TryTokens(original,out var plain) || !TryTokens(masked,out var clean) ||
-            !TryTokens(incoming,out var edited) || plain.Length!=clean.Length || edited.Length!=clean.Length)
+        if (!TryTokens(original,out var plain,sealedExpressions) || !TryTokens(masked,out var clean,sealedExpressions) ||
+            !TryTokens(incoming,out var edited,sealedExpressions) || plain.Length!=clean.Length || edited.Length!=clean.Length)
             return false;
         var replacements=new List<TextChange>();
         var markers=new HashSet<string>(StringComparer.Ordinal);
