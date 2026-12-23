@@ -258,16 +258,21 @@ public static class SolutionExport
                 else omitted[reason]=omitted.GetValueOrDefault(reason)+1;
                 if (diagnostics) Console.Error.WriteLine($"Stubbed {reason} (local only): {JsonSerializer.Serialize(path)}");
             }
-            Ledger book;
-            Item[] masked;
-            try { (book,masked)=Mask.Prepare(graph.Root,head,rules,files,ct,Block,value=>shape=value,partialCopy ? Omit : null); }
-            finally
+            void ReportOmissions()
             {
-                Summary();
                 if (trimmed>0) Console.Error.WriteLine($"Trimmed endpoint metadata in {trimmed} project files.");
                 if (omitted.Count>0)
                     Console.Error.WriteLine($"Incomplete review copy. Stubbed {omitted.Values.Sum()} entire files. "+
                         string.Join(", ",omitted.Select(p=>$"{p.Key}={p.Value}")));
+            }
+            Ledger book;
+            Item[] masked;
+            try { (book,masked)=Mask.Prepare(graph.Root,head,rules,files,ct,Block,value=>shape=value,partialCopy ? Omit : null); }
+            catch
+            {
+                Summary();
+                ReportOmissions();
+                throw;
             }
             var mask=new Mask(book.Map);
             if (packages.PublicIds.Any(id=>mask.Encode(id)!=id)) throw new InvalidDataException();
@@ -315,10 +320,22 @@ public static class SolutionExport
                     var generated=state==null ? null : new Dictionary<string,string>(hashes,StringComparer.Ordinal);
                     // Use ledger-relative keys for every entry, including packages and generated settings.
                     foreach (var stamp in book.Files) hashes.Add(stamp.Mask,stamp.ExportHash);
-                    step="final audit (Gitleaks)";
-                    ProcessRunner.Run(stageRoot,scanner,"dir","--redact","--no-banner","--exit-code","1",stage);
-                    step="final audit (file integrity)";
-                    SolutionAudit.VerifyFiles(stage,hashes,ct);
+                    for (int pass=0;;pass++)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        step=pass==0 ? "final audit (Gitleaks)" : "final audit (Gitleaks rescan)";
+                        var hits=SolutionAudit.Scan(stageRoot,scanner,stage,hashes);
+                        step="final audit (file integrity)";
+                        SolutionAudit.VerifyFiles(stage,hashes,ct);
+                        if (hits.Count==0) break;
+                        step="final audit (Gitleaks findings)";
+                        try
+                        {
+                            SolutionAudit.ReviewFindings(stage,hits,book,rules,hashes,
+                                partialCopy && pass==0 ? Omit : null,Block,ct);
+                        }
+                        finally { Summary(); }
+                    }
                     step="final audit (solution references)";
                     var check=new SolutionGraph(Inventory.Resolve(stage,mask.Encode(graph.Entry)),stage,skipLocalNuget);
                     if (!check.Projects.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(graph.Projects.Select(mask.Encode)))
@@ -342,7 +359,11 @@ public static class SolutionExport
                 if (saved) File.Delete(Ledger.FileName(state!,destination));
                 throw;
             }
-            finally { if (Directory.Exists(stageRoot)) Directory.Delete(stageRoot,true); }
+            finally
+            {
+                if (Directory.Exists(stageRoot)) Directory.Delete(stageRoot,true);
+                ReportOmissions();
+            }
             if (omitted.Count>0 || trimmed>0) Console.WriteLine("Incomplete review only. Search for 'CodeBleach omitted' in output. Do not build or deploy.");
             if (skipLocalNuget) Console.WriteLine("Source review only. NuGet resolution skipped. Check private package names before sharing. Restore may require extra packages.");
             if (exclude.Count>0) Console.WriteLine($"Explicitly excluded {exclude.Count} source paths.");

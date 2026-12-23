@@ -38,6 +38,19 @@ public sealed class Mask
         return plain;
     }
 
+    internal static string? ReviewPlaceholder(string path) =>
+        Path.GetExtension(path).ToLowerInvariant() switch
+        {
+            ".cs" or ".js" or ".ts" => "// CodeBleach omitted this file for review.",
+            ".cshtml" or ".razor" => "@* CodeBleach omitted this file for review. *@",
+            ".ps1" => "# CodeBleach omitted this file for review.",
+            ".css" or ".scss" => "/* CodeBleach omitted this file for review. */",
+            ".html" or ".hbs" or ".handlebars" => "<!-- CodeBleach omitted this file for review. -->",
+            ".sql" => "-- CodeBleach omitted this file for review.",
+            ".md" or ".txt" => "CodeBleach omitted this file for review.",
+            _ => null
+        };
+
     public static (Ledger Record, Item[] Files) Prepare(string source, string commit, Rules rules, List<Item> files, CancellationToken ct = default, Action<string,string?,int>? report = null, Action<string>? shape = null, Action<string,string>? stubBlocked = null)
     {
         InvalidDataException Fail(string reason,string? path=null)
@@ -101,17 +114,7 @@ public sealed class Mask
             var item = selected[original.Path];
             if (item.Decision != "text") throw Fail("NOT_TEXT",item.Path);
             string? placeholder=stubBlocked==null || stubs.ContainsKey(item.Path) ? null :
-                Path.GetExtension(item.Path).ToLowerInvariant() switch
-                {
-                    ".cs" or ".js" or ".ts" => "// CodeBleach omitted this file for review.",
-                    ".cshtml" or ".razor" => "@* CodeBleach omitted this file for review. *@",
-                    ".ps1" => "# CodeBleach omitted this file for review.",
-                    ".css" or ".scss" => "/* CodeBleach omitted this file for review. */",
-                    ".html" or ".hbs" or ".handlebars" => "<!-- CodeBleach omitted this file for review. -->",
-                    ".sql" => "-- CodeBleach omitted this file for review.",
-                    ".md" or ".txt" => "CodeBleach omitted this file for review.",
-                    _ => null
-                };
+                ReviewPlaceholder(item.Path);
             bool omitted=false;
             var hit=Scanner.Scan(item,0,[]).FirstOrDefault(f=>f.Rule=="personal-or-secret");
             if (placeholder!=null && hit is { Line: >0 })
