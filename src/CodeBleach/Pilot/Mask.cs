@@ -38,7 +38,7 @@ public sealed class Mask
         return plain;
     }
 
-    public static (Ledger Record, Item[] Files) Prepare(string source, string commit, Rules rules, List<Item> files, CancellationToken ct = default, Action<string,string?,int>? report = null, Action<string>? shape = null)
+    public static (Ledger Record, Item[] Files) Prepare(string source, string commit, Rules rules, List<Item> files, CancellationToken ct = default, Action<string,string?,int>? report = null, Action<string>? shape = null, Action<string,string>? stubBlocked = null)
     {
         InvalidDataException Fail(string reason,string? path=null)
         {
@@ -100,7 +100,27 @@ public sealed class Mask
             ct.ThrowIfCancellationRequested();
             var item = selected[original.Path];
             if (item.Decision != "text") throw Fail("NOT_TEXT",item.Path);
+            string? placeholder=stubBlocked==null || stubs.ContainsKey(item.Path) ? null :
+                Path.GetExtension(item.Path).ToLowerInvariant() switch
+                {
+                    ".cs" or ".js" or ".ts" => "// CodeBleach omitted this file for review.",
+                    ".cshtml" or ".razor" => "@* CodeBleach omitted this file for review. *@",
+                    ".ps1" => "# CodeBleach omitted this file for review.",
+                    ".css" or ".scss" => "/* CodeBleach omitted this file for review. */",
+                    ".html" or ".hbs" or ".handlebars" => "<!-- CodeBleach omitted this file for review. -->",
+                    ".sql" => "-- CodeBleach omitted this file for review.",
+                    ".md" or ".txt" => "CodeBleach omitted this file for review.",
+                    _ => null
+                };
+            bool omitted=false;
             var hit=Scanner.Scan(item,0,[]).FirstOrDefault(f=>f.Rule=="personal-or-secret");
+            if (placeholder!=null && hit is { Line: >0 })
+            {
+                stubBlocked!(hit.Category ?? hit.Rule,item.Path);
+                item=item with { Text=placeholder };
+                omitted=true;
+                hit=null;
+            }
             if (hit!=null)
             {
                 if (report==null) throw new InvalidDataException();
@@ -118,8 +138,19 @@ public sealed class Mask
                 blocked=true;
                 continue;
             }
+            if (!omitted && placeholder!=null)
+            {
+                var remaining=Scanner.Scan(changed,0,[..rules.Names,..rules.Targets.Keys])
+                    .FirstOrDefault(f=>f.Severity=="block");
+                if (remaining is {Line: >0})
+                {
+                    stubBlocked!(remaining.Category ?? remaining.Rule,item.Path);
+                    changed=changed with {Text=placeholder};
+                    omitted=true;
+                }
+            }
             stamps.Add(new(item.Path,changed.Path,Ledger.Hash(original.Bytes),Ledger.Hash(changed.Bytes),original.Bom,
-                original.Text.Contains("\r\n") ? "CRLF" : "LF",stubs.ContainsKey(item.Path)));
+                original.Text.Contains("\r\n") ? "CRLF" : "LF",omitted || stubs.ContainsKey(item.Path)));
             result.Add(changed);
         }
         if (blocked) throw new InvalidDataException();

@@ -131,3 +131,11 @@ MVC, Razor ve JavaScript taraması belirli antiforgery okumalarını, iptal toke
 Engel özetindeki köşeli parantezler eşleşmenin yapısını belirtir. Örneğin indexer dizinleyici, call çağrı, jquery jQuery ifadesi ve quoted tırnaklı metin anlamına gelir. Bunlar her dosyanın ilk engeline ilişkin ipuçlarıdır. Eşleşmenin güvenli olduğunu göstermez. Yolları göstermeyen özet için --diagnostics kullanmayın.
 
 --redact-source hassas eşleşme içeren bağımsız C# interpolasyonlarını içindeki ifadelerle birlikte boşaltabilir. Desteklenen bazı tırnaklı Bearer değerlerini de REDACTED ile değiştirir. Kopyada bu ifadelerin davranışı korunmaz. Kaynağı ve kopyayı paylaşmadan önce yerelde karşılaştırın.
+
+### Pilot 16
+
+Önce --redact-source ile deneyin. Anonimleştirmeden sonra engeller kalırsa yalnızca eksik bir inceleme kopyası kabul edebiliyorsanız --stub-blocked ekleyin. Bu seçenek --skip-local-nuget ve --redact-source gerektirir, --state ile kullanılamaz.
+
+İçeriği engellenen desteklenen kaynak dosyalarının tamamı çıktı kopyasında “CodeBleach omitted” açıklamasıyla değiştirilir. Bu durum hassas veri, adres veya sözlük eşleşmeleri için geçerlidir. Dosya adları normal şekilde maskelenir. Özgün dosyalar değişmez. Konsoldaki Stubbed sayısını kontrol edin. Yolları yalnızca yerelde --diagnostics ile inceleyin. Eksik kopyayı derlemeyin veya dağıtmayın.
+
+Proje dosyaları, yapılandırmalar, açık Stubs girdileri, dosya yolu denetimleri ve Gitleaks engelleri bu yolla geçilemez. Çıktıyı paylaşmadan önce inceleyin.
