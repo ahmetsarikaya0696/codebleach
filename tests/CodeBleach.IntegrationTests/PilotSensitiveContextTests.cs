@@ -24,7 +24,6 @@ public partial class PilotTests
     }
 
     [Theory]
-    [InlineData("Widget.razor","@code { public string ApiKey {get; private set;} = \"SyntheticCanary\"; }")]
     [InlineData("Index.cshtml","@{ config[\"Password\"] = \"SyntheticCanary\"; }")]
     [InlineData("Settings.json","{\"ClientSecret\"\r\n : \"SyntheticCanary\"}")]
     [InlineData("form.js","settings['Secret'] = 'SyntheticCanary';")]

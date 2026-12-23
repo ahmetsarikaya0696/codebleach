@@ -6,11 +6,16 @@ namespace CodeBleach.Pilot;
 // Stored inside the existing DPAPI payload. Do not add a manifest of paths or
 // classified findings to the external copy.
 public sealed record ExportNotes(bool SkippedLocalNuget,int AutoExcluded,int ExplicitExclusions,
-    Dictionary<string,string> Omitted);
+    Dictionary<string,string> Omitted)
+{
+    public Dictionary<string,LockDetail>? Details {get; init;}
+}
+
+public sealed record LockDetail(string Phase,string Shape,int? Line);
 
 internal static class DevelopmentReport
 {
-    sealed record Entry(string Id,string Mode,string Reason,string State,string? MaskedPath);
+    sealed record Entry(string Id,string Mode,string Reason,string State,string? MaskedPath,LockDetail? Detail);
     static readonly JsonSerializerOptions Json=new()
     {
         PropertyNamingPolicy=JsonNamingPolicy.CamelCase,
@@ -24,10 +29,10 @@ internal static class DevelopmentReport
         if (book.Snapshot is null || !book.Snapshot.Redacted.TryGetValue(file.Path,out var masked))
             return ("editable","subject-to-import-checks");
         var ext=Path.GetExtension(file.Path).ToLowerInvariant();
-        if (ext==".csproj" && book.Version==Ledger.SnapshotVersion)
+        if (ext==".csproj" && book.Version>=4)
             return ("package-reference-only","private-project-metadata");
-        if (ext==".cs" && book.Version==Ledger.SnapshotVersion &&
-            ProtectedValues.TryMerge(book.Snapshot.Originals[file.Path],masked,masked,out _))
+        if (ext==".cs" && book.Version>=4 &&
+            ProtectedValues.TryMerge(book.Snapshot.Originals[file.Path],masked,masked,out _,book.Version==Ledger.SnapshotVersion))
             return ("protected-values","independent-literals-only-on-protected-lines");
         return ("protected-lines","keep-masked-lines-unchanged");
     }
@@ -39,15 +44,15 @@ internal static class DevelopmentReport
         var actual=StandIns.Read(output,book,ct).Where(f=>f.Decision!="excluded")
             .ToDictionary(f=>f.Path,StringComparer.Ordinal);
         var entries=new List<Entry>();
-        void Add(string path,string mode,string reason,string state) =>
-            entries.Add(new($"F{entries.Count+1:D5}",mode,reason,state,diagnostics ? path : null));
+        void Add(string path,string mode,string reason,string state,LockDetail? detail=null) =>
+            entries.Add(new($"F{entries.Count+1:D5}",mode,reason,state,diagnostics ? path : null,diagnostics ? detail : null));
         foreach (var file in book.Files.OrderBy(f=>f.Mask,StringComparer.Ordinal))
         {
             ct.ThrowIfCancellationRequested();
             var (mode,reason)=Classify(book,file);
             var state=!actual.Remove(file.Mask,out var found) ? "missing" :
                 Ledger.Hash(found.Bytes)==file.ExportHash ? "unchanged" : "modified";
-            Add(file.Mask,mode,reason,state);
+            Add(file.Mask,mode,reason,state,solution.Notes?.Details?.GetValueOrDefault(file.Path));
         }
         foreach (var path in solution.Generated.Keys.Order(StringComparer.Ordinal))
             Add(path,"locked","generated","unchanged");

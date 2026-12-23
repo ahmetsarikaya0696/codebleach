@@ -23,27 +23,33 @@ internal static class RazorRedaction
     internal static string Apply(Item file,CancellationToken ct)
     {
         var changes=new List<TextChange>();
-        Analyze(file,ct,changes,null);
+        Analyze(file,ct,changes,null,null);
         return changes.Count==0 ? file.Text :
             SourceText.From(file.Text).WithChanges(changes.OrderBy(c=>c.Span.Start)).ToString();
     }
 
-    internal static HashSet<int> FrameworkOffsets(Item file)
+    internal sealed class ScanView
     {
-        var offsets=new HashSet<int>();
-        Analyze(file,default,null,offsets);
-        return offsets;
+        internal HashSet<(int Start,int Length)> Qualifiers {get;}=[];
+        internal HashSet<int> RuntimeOperators {get;}=[];
+        internal HashSet<int> SecretTargets {get;}=[];
+        internal List<(int Start,string Value)> Values {get;}=[];
+        internal void Clear()
+        { Qualifiers.Clear(); RuntimeOperators.Clear(); SecretTargets.Clear(); Values.Clear(); }
     }
 
-    internal static IEnumerable<(int Start,string Value)> Values(Item file)
+    internal static HashSet<int> FrameworkOffsets(Item file) =>
+        Inspect(file,null).Qualifiers.Select(q=>q.Start).ToHashSet();
+
+    internal static ScanView Inspect(Item file,SolutionSymbols? symbols)
     {
-        var values=new List<(int,string)>();
-        Analyze(file,default,null,null,values);
-        return values;
+        var view=new ScanView();
+        Analyze(file,default,null,view,symbols);
+        return view;
     }
 
-    static void Analyze(Item file,CancellationToken ct,List<TextChange>? changes,HashSet<int>? offsets,
-        List<(int,string)>? values=null)
+    static void Analyze(Item file,CancellationToken ct,List<TextChange>? changes,ScanView? view,
+        SolutionSymbols? symbols)
     {
         ct.ThrowIfCancellationRequested();
         string path=file.Path.EndsWith(".razor",StringComparison.OrdinalIgnoreCase) ? "/View.razor" : "/View.cshtml";
@@ -59,7 +65,7 @@ internal static class RazorRedaction
             if (node.Diagnostics.Any(d=>d.Severity==RazorDiagnosticSeverity.Error))
             {
                 changes?.Clear();
-                offsets?.Clear();
+                view?.Clear();
                 return;
             }
             foreach (var child in node.Children) pending.Push((child,node));
@@ -75,11 +81,13 @@ internal static class RazorRedaction
                 if (value.Success && Endpoint(WebUtility.HtmlDecode(value.Value)))
                     changes.Add(new(new(start+value.Index,value.Length),"https://redacted.invalid/"));
             }
-            if (offsets!=null && node is DirectiveTokenIntermediateNode &&
+            if (view!=null && node is DirectiveTokenIntermediateNode &&
                 file.Text.AsSpan(0,start).TrimEnd().EndsWith("@inject"))
             {
-                var type=SyntaxFactory.ParseTypeName(file.Text.Substring(start,source.Length));
-                if (!type.ContainsDiagnostics) AddQualifiers(type,start,offsets);
+                const string typePrefix="class C { ";
+                var type=CSharpSyntaxTree.ParseText(typePrefix+file.Text.Substring(start,source.Length)+" field; }").GetRoot();
+                if (!type.ContainsDiagnostics)
+                    AddQualifiers(type,start-typePrefix.Length,view,symbols);
             }
             if (node is not (CSharpCodeIntermediateNode or CSharpExpressionIntermediateNode or
                 CSharpExpressionAttributeValueIntermediateNode) ||
@@ -93,22 +101,41 @@ internal static class RazorRedaction
             var root=CSharpSyntaxTree.ParseText(prefix+part.Content+suffix,cancellationToken:ct).GetRoot(ct);
             if (root.ContainsDiagnostics || root.ContainsSkippedText || root.ContainsDirectives) continue;
             int shift=token.AbsoluteIndex-prefix.Length;
-            if (offsets!=null) AddQualifiers(root,shift,offsets);
-            if (values!=null)
+            if (view!=null)
             {
-                SemanticModel? model=null;
+                AddQualifiers(root,shift,view,symbols);
+                var model=symbols?.BindFragment(root.SyntaxTree) ?? CSharpSemantics.Bind(root.SyntaxTree);
+                foreach (var op in root.DescendantTokens().Where(t=>t.IsKind(SyntaxKind.EqualsToken) ||
+                    t.IsKind(SyntaxKind.ColonToken) || t.IsKind(SyntaxKind.EqualsEqualsToken)))
+                {
+                    if (Scanner.RuntimeAssignment(model,op.SpanStart,true))
+                        view.RuntimeOperators.Add(shift+op.SpanStart);
+                    else if (op.Parent is EqualsValueClauseSyntax { Value:LiteralExpressionSyntax literal } &&
+                        literal.IsKind(SyntaxKind.StringLiteralExpression) && literal.Token.Text=="\"REDACTED\"" &&
+                        Scanner.HasSensitiveTarget(literal))
+                        view.RuntimeOperators.Add(shift+op.SpanStart);
+                }
                 foreach (var expr in root.DescendantNodes().OfType<ExpressionSyntax>())
                 {
+                    // Also catch decoded identifiers, auto-properties and indexers
+                    // when the raw regular expression cannot see the target.
+                    if (Scanner.HasSensitiveTarget(expr) &&
+                        (expr is LiteralExpressionSyntax sensitiveLiteral &&
+                         sensitiveLiteral.IsKind(SyntaxKind.StringLiteralExpression) &&
+                         sensitiveLiteral.Token.Text is not ("\"REDACTED\"" or "\"\"") ||
+                         expr is InterpolatedStringExpressionSyntax || expr.IsKind(SyntaxKind.AddExpression) ||
+                         model.GetConstantValue(expr,ct).Value is string {Length:>0} &&
+                         expr is IdentifierNameSyntax or MemberAccessExpressionSyntax))
+                        view.SecretTargets.Add(shift+expr.SpanStart);
                     if (expr is LiteralExpressionSyntax literal && literal.IsKind(SyntaxKind.StringLiteralExpression))
-                        values.Add((shift+expr.SpanStart,literal.Token.ValueText));
+                        view.Values.Add((shift+expr.SpanStart,literal.Token.ValueText));
                     else if (expr.IsKind(SyntaxKind.AddExpression) || expr is InterpolatedStringExpressionSyntax)
                     {
-                        model??=CSharpSemantics.Bind(root.SyntaxTree);
                         if (model.GetConstantValue(expr,ct).Value is string value)
-                            values.Add((shift+expr.SpanStart,value));
+                            view.Values.Add((shift+expr.SpanStart,value));
                         else if (expr is InterpolatedStringExpressionSyntax interpolated)
                             foreach (var partText in interpolated.Contents.OfType<InterpolatedStringTextSyntax>())
-                                values.Add((shift+partText.SpanStart,partText.TextToken.ValueText));
+                                view.Values.Add((shift+partText.SpanStart,partText.TextToken.ValueText));
                     }
                 }
             }
@@ -141,9 +168,15 @@ internal static class RazorRedaction
 
     // Exempt only a parsed framework qualifier at that precise source position.
     // Text, comments and literal values elsewhere on the line still get scanned.
-    static void AddQualifiers(Microsoft.CodeAnalysis.SyntaxNode root,int shift,HashSet<int> offsets)
+    static void AddQualifiers(SyntaxNode root,int shift,ScanView view,SolutionSymbols? symbols)
     {
         foreach (var name in root.DescendantNodesAndSelf().OfType<QualifiedNameSyntax>())
-            if (name.ToString() is "System.Net" or "System.IO") offsets.Add(shift+name.SpanStart);
+            if (name.ToString() is "System.Net" or "System.IO")
+                view.Qualifiers.Add((shift+name.SpanStart,name.Span.Length));
+        if (symbols==null) return;
+        var model=symbols.BindFragment(root.SyntaxTree);
+        foreach (Match match in Scanner.MaskedNamespace.Matches(root.ToFullString()))
+            if (CSharpSemantics.MaskedQualifier(model,match.Index,match.Length))
+                view.Qualifiers.Add((shift+match.Index,match.Length));
     }
 }

@@ -198,12 +198,13 @@ public static class SolutionExport
             {
                 step="source redaction";
                 int changedFiles=0;
+                var symbols=snapshot ? new SolutionSymbols(files,ct) : null;
                 for (int i=0;i<files.Count;i++)
                 {
                     ct.ThrowIfCancellationRequested();
                     var file=files[i];
                     if (file.Decision!="text" || stubs.ContainsKey(file.Path)) continue;
-                    var clean=SourceRedaction.Apply(file,ct,snapshot);
+                    var clean=SourceRedaction.Apply(file,ct,snapshot,symbols);
                     if (clean==file.Text) continue;
                     // Bind the pre-scrub bytes to the ledger. Preserve any earlier XML hash.
                     if (state!=null) originals.TryAdd(file.Path,Ledger.Hash(file.Bytes));
@@ -244,10 +245,15 @@ public static class SolutionExport
             }
             var omitted=new SortedDictionary<string,int>(StringComparer.Ordinal);
             var omittedPaths=new Dictionary<string,string>(StringComparer.Ordinal);
+            var omittedDetails=new Dictionary<string,LockDetail>(StringComparer.Ordinal);
+            void Detail(string path,Finding finding,string phase) =>
+                omittedDetails[path]=new(phase,finding.Shape ?? "unclassified",finding.Line>0 ? finding.Line : null);
             int trimmed=0;
             void Omit(string reason,string path)
             {
                 omittedPaths[path]=reason;
+                if (!omittedDetails.ContainsKey(path))
+                    omittedDetails[path]=new(reason=="gitleaks" ? "external-audit" : "project-trim","unclassified",null);
                 if (path.EndsWith(".csproj",StringComparison.OrdinalIgnoreCase)) trimmed++;
                 else omitted[reason]=omitted.GetValueOrDefault(reason)+1;
                 if (diagnostics) Console.Error.WriteLine($"Stubbed {reason} (local only): {JsonSerializer.Serialize(path)}");
@@ -261,7 +267,7 @@ public static class SolutionExport
             }
             Ledger book;
             Item[] masked;
-            try { (book,masked)=Mask.Prepare(graph.Root,head,rules,files,ct,Block,value=>shape=value,partialCopy ? Omit : null); }
+            try { (book,masked)=Mask.Prepare(graph.Root,head,rules,files,ct,Block,value=>shape=value,partialCopy ? Omit : null,Detail); }
             catch
             {
                 Summary();
@@ -339,7 +345,7 @@ public static class SolutionExport
                     {
                         step="protected solution record";
                         var session=SolutionProof.Capture(book,rules,stage,state,originals,generated!,ct,snapshot);
-                        var notes=new ExportNotes(skipLocalNuget,counts.Values.Sum(),exclude.Count,omittedPaths);
+                        var notes=new ExportNotes(skipLocalNuget,counts.Values.Sum(),exclude.Count,omittedPaths) {Details=omittedDetails};
                         session=session with { Solution=session.Solution! with { Notes=notes } };
                         Console.WriteLine($"Protected source files: {session.Files.Count(f=>f.Synthetic)} locked. Use solution-import SOURCE STATE OUTPUT --list-locked locally.");
                         Directory.CreateDirectory(state);

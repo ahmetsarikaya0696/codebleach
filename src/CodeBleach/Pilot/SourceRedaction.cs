@@ -42,10 +42,11 @@ internal static class SourceRedaction
         return Scanner.Sensitive.Matches(prefix).Any(m=>m.Groups["assignment"].Success && m.Index+m.Length==prefix.Length);
     }
 
-    static string CSharp(string text,CancellationToken ct,bool contextual=false)
+    static string CSharp(Item file,CancellationToken ct,bool contextual=false,SolutionSymbols? symbols=null)
     {
+        string text=file.Text;
         var source=SourceText.From(text);
-        var root=CSharpSyntaxTree.ParseText(source,cancellationToken:ct).GetRoot(ct);
+        var root=symbols?.Bind(file)?.SyntaxTree.GetRoot(ct) ?? CSharpSyntaxTree.ParseText(source,cancellationToken:ct).GetRoot(ct);
         var edits=new List<TextChange>();
         if (contextual) EndpointExpressions.AddConstantUrls(root,edits,ct);
         foreach (var literal in root.DescendantNodes().OfType<LiteralExpressionSyntax>())
@@ -53,7 +54,7 @@ internal static class SourceRedaction
             ct.ThrowIfCancellationRequested();
             if (!literal.IsKind(SyntaxKind.StringLiteralExpression) || literal.ContainsDiagnostics) continue;
             if (literal.Ancestors().Any(n=>n is BinaryExpressionSyntax or InterpolationSyntax)) continue;
-            bool sensitive=Scanner.HasSensitiveTarget(literal) || Assignment(text,literal.SpanStart) ||
+            bool sensitive=symbols?.SensitiveConstant(root.SyntaxTree,literal.Span)==true || Scanner.HasSensitiveTarget(literal) || Assignment(text,literal.SpanStart) ||
                 Scanner.Sensitive.IsMatch(literal.Token.ValueText);
             if (contextual && !EndpointExpressions.CanReplace(literal) &&
                 EndpointExpressions.IsAddress(literal.Token.ValueText)) continue;
@@ -102,19 +103,19 @@ internal static class SourceRedaction
         ^(?<key>[ \t]*\$(?:server|connectionString|password|token)[ \t]*=[ \t]*)(?<q>["'])(?:[^"'$\r\n`]*?)\k<q>(?=[ \t]*;?[ \t]*\r?$)
         """,RegexOptions.Multiline|RegexOptions.CultureInvariant|RegexOptions.IgnoreCase,TimeSpan.FromSeconds(1));
 
-    internal static string Apply(Item file,CancellationToken ct,bool contextual=false)
+    internal static string Apply(Item file,CancellationToken ct,bool contextual=false,SolutionSymbols? symbols=null)
     {
         string text=file.Text;
         var ext=Path.GetExtension(file.Path).ToLowerInvariant();
         if (ext is not (".cs" or ".ps1" or ".js" or ".ts" or ".cshtml" or ".razor" or ".json" or ".txt" or ".md" or ".html" or ".hbs" or ".handlebars" or ".scss" or ".css"))
             return text;
         if (text.Contains("PRIVATE KEY",StringComparison.OrdinalIgnoreCase)) return text;
-        if (contextual && ext==".cs") return CSharp(text,ct,true);
+        if (contextual && ext==".cs") return CSharp(file,ct,true,symbols);
         if (contextual && ext is ".razor" or ".cshtml")
             text=RazorRedaction.Apply(file,ct);
         else if (ext!=".ps1" && text.Contains("://",StringComparison.Ordinal))
             text=ReviewEndpoints.Replace(text);
-        if (ext==".cs") return CSharp(text,ct,contextual);
+        if (ext==".cs") return CSharp(file with {Text=text},ct,contextual,symbols);
         if (!Scanner.Sensitive.IsMatch(text)) return text;
         if (ext==".ps1") return PowerShellSetting.Replace(text,"# CodeBleach removed a local setting");
         if (ext is ".js" or ".ts" or ".json" or ".cshtml" or ".razor")

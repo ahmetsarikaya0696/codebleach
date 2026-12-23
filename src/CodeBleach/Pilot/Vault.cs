@@ -10,12 +10,12 @@ public record Ledger(int Version, string Source, string Commit, string RulesHash
 {
     // Keep the original DPAPI context stable for existing Git and v3 sessions.
     public const int CurrentVersion = 2;
-    public const int SnapshotVersion = 4;
+    public const int SnapshotVersion = 5;
     internal bool ValidFormat() => Version switch
     {
         CurrentVersion => Snapshot==null,
         3 => Snapshot!=null && Solution!=null,
-        SnapshotVersion => Snapshot!=null && Solution!=null &&
+        4 or SnapshotVersion => Snapshot!=null && Solution!=null &&
             Solution.Generated.ContainsKey(SolutionProof.SessionFile),
         _ => false
     };

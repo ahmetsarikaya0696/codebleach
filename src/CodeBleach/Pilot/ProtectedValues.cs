@@ -37,7 +37,7 @@ internal static class ProtectedValues
         return true;
     }
 
-    internal static bool TryMerge(byte[] original,byte[] masked,byte[] incoming,out byte[] restored)
+    internal static bool TryMerge(byte[] original,byte[] masked,byte[] incoming,out byte[] restored,bool allowExistingMarkers=true)
     {
         restored=[];
         if (!TryTokens(original,out var plain) || !TryTokens(masked,out var clean) ||
@@ -67,10 +67,21 @@ internal static class ProtectedValues
             markers.Add(b.ValueText);
             replacements.Add(new(c.Span,a.Text));
         }
+        // In v5, an existing unrelated empty string is allowed only at its
+        // identical token ordinal. No new, removed or altered marker can pass.
+        // Older snapshots keep the original uniqueness rule.
+        if (allowExistingMarkers)
+        {
+            for (int i=0;i<clean.Length;i++)
+                if (clean[i].Text!=edited[i].Text &&
+                    (clean[i].IsKind(SyntaxKind.StringLiteralToken) && markers.Contains(clean[i].ValueText) ||
+                     edited[i].IsKind(SyntaxKind.StringLiteralToken) && markers.Contains(edited[i].ValueText)))
+                    return false;
+        }
         // Extra or missing copies could make identical masked values ambiguous.
-        if (replacements.Count==0 || clean.Count(t=>t.IsKind(SyntaxKind.StringLiteralToken) &&
+        if (replacements.Count==0 || !allowExistingMarkers && (clean.Count(t=>t.IsKind(SyntaxKind.StringLiteralToken) &&
                 markers.Contains(t.ValueText))!=replacements.Count ||
-            edited.Count(t=>t.IsKind(SyntaxKind.StringLiteralToken) && markers.Contains(t.ValueText))!=replacements.Count)
+            edited.Count(t=>t.IsKind(SyntaxKind.StringLiteralToken) && markers.Contains(t.ValueText))!=replacements.Count))
             return false;
         restored=Strict.GetBytes(SourceText.From(Strict.GetString(incoming)).WithChanges(replacements).ToString());
         return true;

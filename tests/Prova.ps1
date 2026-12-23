@@ -18,24 +18,28 @@ $sln = Join-Path $src 'Acme.slnx'
 $project = '<Project><PropertyGroup><Company>FixtureCompany</Company><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>'
 [IO.File]::WriteAllText("$src\Web.csproj",$project)
 [IO.File]::WriteAllText("$src\Page.razor",'<a href="host.test/Probe">Label</a>')
-$original = "class Worker {`n string password = `"PrivateExample`"; int Value => 1;`n int Local => 2;`n}"
+$original = "class Worker {`n string password = `"PrivateExample`"; int Value => 1; string Label = `"`";`n int Local => 2;`n}"
 [IO.File]::WriteAllText("$src\Worker.cs",$original)
+[IO.File]::WriteAllText("$src\Types.cs",'namespace Acme.App; public class Service {}')
+[IO.File]::WriteAllText("$src\Registry.cs",'class Registry { Acme.App.Service field; }')
 [IO.File]::WriteAllText("$src\Blocked.cs",'var token = "one" + "two";')
 [IO.File]::WriteAllText("$src\Asset.xyz",'original asset')
 & $cli solution $sln --snapshot --state $state --skip-local-nuget --auto-exclude --redact-source --stub-blocked -o $copy
 if ($LASTEXITCODE) { throw 'Test ciktisi uretilemedi' }
 if (Test-Path "$src\.git") { throw 'Git snapshot testi basarisiz' }
 $locked = @(& $cli solution-import $src $state $copy --list-locked)
-if ($LASTEXITCODE -or $locked -notcontains '"Blocked.cs"' -or $locked -contains '"Worker.cs"') { throw 'Kilit denetimi basarisiz' }
+if ($LASTEXITCODE -or $locked -notcontains '"Blocked.cs"' -or $locked -contains '"Worker.cs"' -or $locked -contains '"Registry.cs"' -or $locked -contains '"Types.cs"') { throw 'Kilit denetimi basarisiz' }
 $masked = [IO.File]::ReadAllText("$copy\Worker.cs")
 if ($masked.Contains('PrivateExample') -or -not $masked.Contains('password = ""')) { throw 'Maskeleme basarisiz' }
 $json = & $cli solution-import $src $state $copy --readiness --diagnostics
 if ($LASTEXITCODE) { throw 'Gelistirme raporu alinamadi' }
 $report = $json | ConvertFrom-Json
-if ($report.format -ne 4 -or $report.buildVerified -or -not $report.requiresDryRun -or
+if ($report.format -ne 5 -or $report.buildVerified -or -not $report.requiresDryRun -or
     $report.files.mode -notcontains 'package-reference-only' -or
     $report.files.mode -notcontains 'protected-values' -or
     $report.files.mode -notcontains 'protected-lines') { throw 'Korumali duzenleme modlari eksik' }
+$blockedEntry = $report.files | Where-Object { $_.maskedPath -eq 'Blocked.cs' }
+if (-not $blockedEntry.detail.shape -or -not $blockedEntry.detail.phase) { throw 'Yerel teshis eksik' }
 $cleanProject = [IO.File]::ReadAllText("$copy\Web.csproj")
 if ($cleanProject.Contains('FixtureCompany')) { throw 'Proje temizlenmedi' }
 $cleanPage = [IO.File]::ReadAllText("$copy\Page.razor")
@@ -69,7 +73,7 @@ if ([IO.File]::ReadAllText("$src\Worker.cs") -cne $original.Replace('Local => 2'
 $restoredProject = [IO.File]::ReadAllText("$review\Web.csproj")
 if (-not $restoredProject.Contains('FixtureCompany') -or -not $restoredProject.Contains('Include="Widgets"') -or
     [IO.File]::ReadAllText("$src\Web.csproj") -cne $project) { throw 'Proje geri donusu basarisiz' }
-foreach ($name in 'Blocked.cs','Asset.xyz','Page.razor') {
+foreach ($name in 'Blocked.cs','Asset.xyz','Page.razor','Types.cs','Registry.cs') {
     if ((Get-FileHash "$src\$name").Hash -ne (Get-FileHash "$review\$name").Hash) { throw 'Orijinal dosya farkli' }
 }
 if (-not (Test-Path "$review\New.cs")) { throw 'Yeni dosya eksik' }

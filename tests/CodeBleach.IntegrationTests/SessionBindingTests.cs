@@ -40,9 +40,10 @@ public partial class PilotTests
     public void NewSnapshotFormatPreventsOldReadersFromLineMergingProtectedProjects()
     {
         var book=SnapshotFixture();
-        Assert.Equal(4,book.Version);
+        Assert.Equal(5,book.Version);
+        Assert.True((book with {Version=4}).ValidFormat());
         Assert.True(book.ValidFormat());
-        Assert.False((book with { Version=5 }).ValidFormat());
+        Assert.False((book with { Version=6 }).ValidFormat());
         Assert.False((book with { Snapshot=null }).ValidFormat());
         book.Solution!.Generated.Remove(SolutionProof.SessionFile);
         Assert.False(book.ValidFormat());

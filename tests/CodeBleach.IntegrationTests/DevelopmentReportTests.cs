@@ -7,7 +7,7 @@ public partial class PilotTests
     public void ReadinessCountsGeneratedAndLockedFilesWithoutExposingSource()
     {
         var book=SnapshotFixture();
-        var info=new ExportNotes(true,1499,2,new(){["Locked.cs"]="token-assignment"});
+        var info=new ExportNotes(true,1499,2,new(){["Locked.cs"]="token-assignment"}) {Details=new(){["Locked.cs"]=new("before-name-mapping","binary",1)}};
         book=book with {Solution=book.Solution! with {Notes=info}};
         book=JsonSerializer.Deserialize<Ledger>(JsonSerializer.Serialize(book))!;
         string summary=DevelopmentReport.Create(book,Output,false,default);
@@ -26,6 +26,9 @@ public partial class PilotTests
         File.WriteAllText(Path.Combine(Output,"Unexpected.cs"),"class Added {}");
         var detailed=DevelopmentReport.Create(book,Output,true,default);
         Assert.Contains("token-assignment",detailed);
+        Assert.Contains("before-name-mapping",detailed);
+        Assert.Contains("\"shape\":\"binary\"",detailed);
+        Assert.DoesNotContain("before-name-mapping",summary);
         Assert.Contains("protected-values",detailed);
         Assert.Contains("CbAlias",detailed);
         Assert.Contains("\"modified\":1",detailed);
