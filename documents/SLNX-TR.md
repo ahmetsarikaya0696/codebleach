@@ -111,3 +111,11 @@ Engel varsa hedef yayımlanmaz. Otomatik dışlama bu kontrolleri atlamaz.
 C# taraması varsayılan iptal parametrelerini ve bazı çalışma zamanı atamalarını sözdizimi üzerinden ayırır. Razor dosyalarında yalnızca sınırlı CancellationToken varsayılanları tanınır. Her eşleşmenin gerçek bir sır olduğu varsayılmamalıdır. Özet paylaşmak için --diagnostics seçeneğini kaldırın.
 
 --auto-exclude etkin olduğunda NLog.config yerine `<nlog />`, efpt.config.json yerine `{}` yazılır. Açıkça verilen Stubs önceliklidir. Bu dosyalar ayar sayacına dahildir. Kaynak dosyalar değişmez.
+
+### Tek yönlü kaynak maskeleme
+
+    codebleach solution 'C:\Dev\Acme\Acme.slnx' --rules 'C:\Tools\CodeBleach\rules.json' --skip-local-nuget --auto-exclude --redact-source -o 'C:\Anonim\Project04'
+
+`--redact-source` yalnızca --skip-local-nuget ile ve --state olmadan çalışır. Kaynakları değiştirmez. Çıktı kopyasında C# içinde tanınan hassas sabit dizeleri (bağlantı dizeleri dahil) boşaltır. JS, TS, Razor ve JSON içinde basit tırnaklı hassas atamaları REDACTED ile değiştirir. Desteklenen metinlerde eşleşen e-posta ve kişisel numaraları REDACTED_EMAIL veya 0 ile değiştirir. Stubs içeriği ayrıca değiştirilmez ve denetlenir.
+
+Bileşik ifadeler, bilinmeyen biçimler ve diğer eşleşmeler işlemi durdurabilir. Gitleaks ve kaynak denetimleri devam eder. Sonuç geri alınamaz ve yalnızca inceleme amaçlıdır. Sabitlerin değişmesi davranışı etkileyebilir. Kaynakla farkları yerelde kontrol edin. --diagnostics yerel dosya yollarını gösterir, paylaşmayın.
