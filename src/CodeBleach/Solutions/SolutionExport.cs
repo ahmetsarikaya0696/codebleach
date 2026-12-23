@@ -217,15 +217,28 @@ public static class SolutionExport
             }
             step="source masking";
             var failures=new SortedDictionary<string,int>();
+            var byType=new SortedDictionary<string,int>(StringComparer.Ordinal);
             void Block(string reason,string? path,int line)
             {
                 failures[reason]=failures.GetValueOrDefault(reason)+1;
+                if (path!=null)
+                {
+                    string extension=Path.GetExtension(path).ToLowerInvariant();
+                    // Never print arbitrary suffixes from paths or user-provided rules.
+                    string kind=extension is ".cs" or ".cshtml" or ".razor" or ".js" or ".ts" or ".ps1"
+                        or ".config" or ".json" or ".sql" or ".html" or ".css" or ".scss" or ".csproj"
+                        ? extension : "other";
+                    string group=kind+" "+reason;
+                    byType[group]=byType.GetValueOrDefault(group)+1;
+                }
                 if (diagnostics && path!=null)
                     Console.Error.WriteLine($"Blocked {reason} (local only): {JsonSerializer.Serialize(path)}"+
                         (line>0 ? $" line {line}" : ""));
             }
             void Summary()
             {
+                foreach (var pair in byType.OrderByDescending(p=>p.Value))
+                    Console.Error.WriteLine($"Blocked by type: {pair.Key}={pair.Value}");
                 if (failures.Count>0)
                     Console.Error.WriteLine("Blocked: "+string.Join(", ",failures.Select(p=>$"{p.Key}={p.Value}")));
             }
