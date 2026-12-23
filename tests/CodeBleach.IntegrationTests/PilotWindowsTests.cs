@@ -96,5 +96,27 @@ public partial class PilotTests
         await Cli(0,"solution-import",src,State,target,"--approve",preview2.Trim().Split('\n').Last().Trim(),branchPath);
         Assert.Equal("class OrnekKent {} // update",File.ReadAllText(Path.Combine(branchPath,"OrnekKent.cs")));
         Assert.Equal("class OrnekKent {}",File.ReadAllText(Path.Combine(src,"OrnekKent.cs")));
+
+        File.WriteAllText(Path.Combine(src,"Filtered.cs"),"class A { string password = \"PrivateExample\"; }");
+        File.WriteAllText(Path.Combine(src,"Blocked.cs"),"var token = \"one\" + \"two\";");
+        File.WriteAllText(Path.Combine(src,"Asset.xyz"),"original");
+        Git(src,"add",".");
+        Git(src,"-c","user.name=Pilot","-c","user.email=test@example.test","commit","-qm","partial");
+        var partialTarget=Path.Combine(root,"partial-copy");
+        await Cli(0,"solution",slnx,"--state",State,"--skip-local-nuget","--auto-exclude",
+            "--redact-source","--stub-blocked","-o",partialTarget);
+        var locks=await Cli(0,"solution-import",src,State,partialTarget,"--list-locked");
+        Assert.Contains("Filtered.cs",locks);
+        Assert.Contains("Blocked.cs",locks);
+        Assert.False(File.Exists(Path.Combine(partialTarget,"Asset.xyz")));
+        File.AppendAllText(Directory.GetFiles(partialTarget,"CbAlias*.cs").Single()," // edit");
+        var dry=await Cli(0,"solution-import",src,State,partialTarget,"--dry-run");
+        var restored=Path.Combine(root,"partial-review");
+        await Cli(0,"solution-import",src,State,partialTarget,"--approve",dry.Trim().Split('\n').Last().Trim(),restored);
+        foreach (var name in new[]{"Filtered.cs","Blocked.cs","Asset.xyz"})
+            Assert.Equal(File.ReadAllBytes(Path.Combine(src,name)),File.ReadAllBytes(Path.Combine(restored,name)));
+        Assert.Equal("class OrnekKent {} // edit",File.ReadAllText(Path.Combine(restored,"OrnekKent.cs")));
+        File.Delete(Path.Combine(partialTarget,"Blocked.cs"));
+        await Cli(1,"solution-import",src,State,partialTarget,"--dry-run");
     }
 }

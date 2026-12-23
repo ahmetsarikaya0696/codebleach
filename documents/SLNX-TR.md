@@ -80,7 +80,7 @@ Otomatik tarama anonimlik garantisi vermez. Paylaşmadan önce kaynakları, yere
 
 Hata kodu varsayılan olarak gösterilir. --diagnostics eklerseniz göreli dosya yolunu yerel konsolda görürsünüz. Yolu paylaşmayın. INVALID_UTF8 veya CONTROL_CHARACTER için önce dosyanın metin olduğundan emin olun. TOTAL_OVER_128_MIB toplam sınırdır, gösterilen dosya yalnızca sınırın aşıldığı noktadır.
 
-Tek yönlü --skip-local-nuget modunda gereksiz bir dosyayı veya klasörü --exclude 'Web/wwwroot/vendor' ile dışarıda bırakabilirsiniz. Yol kaynak köküne göre tam yazılmalıdır. Birden çok yol için seçeneği tekrarlayın. Bu seçenek --state ile kullanılamaz. Açıkça başvurulan zorunlu dosyalar dışlanamaz. Eksik dosyalar derleme ve uygulama davranışını etkileyebilir.
+--skip-local-nuget modunda gereksiz bir dosyayı veya klasörü --exclude 'Web/wwwroot/vendor' ile dışarıda bırakabilirsiniz. Yol kaynak köküne göre tam yazılmalıdır. Birden çok yol için seçeneği tekrarlayın. Dışlananlar içe aktarma sırasında silinmez. Açıkça başvurulan zorunlu dosyalar dışlanamaz. Eksik dosyalar derleme ve uygulama davranışını etkileyebilir.
 
 pilot.9 sürümü .hbs ve .handlebars dosyalarını UTF-8 metin olarak tarar ve maskeler. Envanterde karşılaşılan bağımsız dosya sorunlarını aynı çalıştırmada bildirir. Sorun varken kısmi çıktı yayımlanmaz. Erişim hatası, zorunlu başvuru veya sonraki maskeleme aşaması ayrıca işlemi durdurabilir.
 
@@ -88,7 +88,7 @@ pilot.9 sürümü .hbs ve .handlebars dosyalarını UTF-8 metin olarak tarar ve 
 
     codebleach 'C:\Dev\Acme\Acme.slnx' --skip-local-nuget --auto-exclude --diagnostics -o 'D:\Review\Anonim'
 
-Yalnızca tek yönlü kaynak incelemesi için kullanın. --state ile birleştirilemez. --exclude ile belirli dosya ve dizinleri ayrıca çıkarabilirsiniz. Normal modun katı kontrolleri değişmez.
+Geri dönüş için ilk dışa aktarmada --state ekleyin. --exclude ile belirli dosya ve dizinleri ayrıca çıkarabilirsiniz. Normal modun katı kontrolleri değişmez.
 
 - Fontlar, sertifika ve anahtar dosyaları, setupCert.ps1 ve installCert.ps1, HTTP istek dosyaları, .map, .min.js, .bundle.js, .min.css ve .bundle.css dosyaları atlanır.
 - wwwroot altında vendor, vendors, lib ve plugins dizinlerindeki betik ve stil dosyaları adlarına göre üçüncü taraf kabul edilir. Bu konumlarda kendi kodunuz da varsa çıktıdan eksilebilir.
@@ -112,13 +112,13 @@ C# taraması varsayılan iptal parametrelerini ve bazı çalışma zamanı atama
 
 --auto-exclude etkin olduğunda NLog.config yerine `<nlog />`, efpt.config.json yerine `{}` yazılır. Açıkça verilen Stubs önceliklidir. Bu dosyalar ayar sayacına dahildir. Kaynak dosyalar değişmez.
 
-### Tek yönlü kaynak maskeleme
+### Kaynak maskeleme
 
     codebleach solution 'C:\Dev\Acme\Acme.slnx' --rules 'C:\Tools\CodeBleach\rules.json' --skip-local-nuget --auto-exclude --redact-source -o 'C:\Anonim\Project04'
 
-`--redact-source` yalnızca --skip-local-nuget ile ve --state olmadan çalışır. Kaynakları değiştirmez. Çıktı kopyasında C# içinde tanınan hassas sabit dizeleri (bağlantı dizeleri dahil) boşaltır. JS, TS, Razor ve JSON içinde basit tırnaklı hassas atamaları REDACTED ile değiştirir. Desteklenen metinlerde eşleşen e-posta ve kişisel numaraları REDACTED_EMAIL veya 0 ile değiştirir. Stubs içeriği ayrıca değiştirilmez ve denetlenir.
+`--redact-source` yalnızca --skip-local-nuget ile çalışır. Kaynakları değiştirmez. Çıktı kopyasında C# içinde tanınan hassas sabit dizeleri (bağlantı dizeleri dahil) boşaltır. JS, TS, Razor ve JSON içinde basit tırnaklı hassas atamaları REDACTED ile değiştirir. Desteklenen metinlerde eşleşen e-posta ve kişisel numaraları REDACTED_EMAIL veya 0 ile değiştirir. Stubs içeriği ayrıca değiştirilmez ve denetlenir.
 
-Bileşik ifadeler, bilinmeyen biçimler ve diğer eşleşmeler işlemi durdurabilir. Gitleaks ve kaynak denetimleri devam eder. Sonuç geri alınamaz ve yalnızca inceleme amaçlıdır. Sabitlerin değişmesi davranışı etkileyebilir. Kaynakla farkları yerelde kontrol edin. --diagnostics yerel dosya yollarını gösterir, paylaşmayın.
+Bileşik ifadeler, bilinmeyen biçimler ve diğer eşleşmeler işlemi durdurabilir. Gitleaks ve kaynak denetimleri devam eder. İçeriği temizlenen dosyalar geri aktarımda kilitlidir. Sabitlerin değişmesi davranışı etkileyebilir. Kaynakla farkları yerelde kontrol edin. --diagnostics yerel dosya yollarını gösterir, paylaşmayın.
 
 ### Pilot 14
 
@@ -134,7 +134,7 @@ Engel özetindeki köşeli parantezler eşleşmenin yapısını belirtir. Örne�
 
 ### Pilot 16
 
-Önce --redact-source ile deneyin. Anonimleştirmeden sonra engeller kalırsa yalnızca eksik bir inceleme kopyası kabul edebiliyorsanız --stub-blocked ekleyin. Bu seçenek --skip-local-nuget ve --redact-source gerektirir, --state ile kullanılamaz.
+Önce --redact-source ile deneyin. Anonimleştirmeden sonra engeller kalırsa yalnızca eksik bir inceleme kopyası kabul edebiliyorsanız --stub-blocked ekleyin. Bu seçenek --skip-local-nuget ve --redact-source gerektirir. Yer tutucular --state oturumunda kilitlidir.
 
 İçeriği engellenen desteklenen kaynak dosyalarının tamamı çıktı kopyasında “CodeBleach omitted” açıklamasıyla değiştirilir. Bu durum hassas veri, adres veya sözlük eşleşmeleri için geçerlidir. Dosya adları normal şekilde maskelenir. Özgün dosyalar değişmez. Konsoldaki Stubbed sayısını kontrol edin. Yolları yalnızca yerelde --diagnostics ile inceleyin. Eksik kopyayı derlemeyin veya dağıtmayın.
 
@@ -164,3 +164,30 @@ Gitleaks 8.24.3 ile doğrulanan bu sürüm varsayılan kuralları çalıştırı
 - `GITLEAKS_INVALID_REPORT` veya `GITLEAKS_REPORT_TOO_LARGE` raporun doğrulanamadığını veya 16 MiB sınırını aştığını gösterir.
 - `STAGED_*` ve `MISSING_REFERENCE` için yerelde `--diagnostics` ile dosya yolunu inceleyin. Tanılama çıktısını paylaşmayın.
 - Başarı için çıkış kodu 0 olmalı ve `Local review copy` görünmelidir. `Incomplete review` görünen kopyada eksik dosya içerikleri vardır. Derleme veya dağıtım amacıyla kullanmayın.
+
+## Pilot.20 · Kısmi kopyadan Git inceleme dalına dönüş
+
+Temiz bir yerel Git kökünden başlayın. Kaydedilmemiş değişiklikleri silmeyin. Gerekirse bağımsız bir yerel Git kopyasında yalnız gerekli dosyaları inceleyerek bir başlangıç commit’i hazırlayın. TFS klasörü tek başına yeterli olmaz. İçe aktarılacak dosyaların Git tarafından izlenmesi gerekir. Git tarafından yok sayılmış dosyalar yeni worktree’ye kendiliğinden gelmez.
+
+    $repo = (Resolve-Path -LiteralPath (Split-Path -Parent $solution)).Path
+    $state = Join-Path $env:LOCALAPPDATA 'CodeBleach\Sessions'
+    $copy = 'C:\Anonim\Project09'
+    $review = 'C:\Anonim\Review09'
+    & $cb solution $solution --root $repo --rules $rules --skip-local-nuget --auto-exclude --redact-source --stub-blocked --state $state -o $copy
+    if ($LASTEXITCODE) { throw 'Dışa aktarma başarısız' }
+    & $cb solution-import $repo $state $copy --list-locked
+    & $cb solution-import $repo $state $copy --dry-run
+
+Örnekte solution Git kökündedir. Alt klasördeyse $repo değerini Git köküne ayarlayın. İlk denemede değişiklik sayısı sıfır olmalı. Liste yalnız anonim yollardan oluşur. Kilitli dosyalarda satır sonlarını bile değiştirmeyin. Bu listeye ek olarak sentetik hedef içeren dosyalardaki düzenlemeler içe alınmaz. İlk prova için bir kilitsiz dosyaya yorum ekleyip önizlemeyi tekrarlayın.
+
+Yalnızca paylaşım izni varsa, içerikleri ve özel paket adlarını inceledikten sonra anonim çıktı için ayrı ve geçmişsiz bir depo kullanın. Asıl repo geçmişini, $state, $rules, $review veya tanılama çıktılarını göndermeyin. Çıktıda git init sonrası yerel core.autocrlf ayarını false yapın. .gitattributes ve .gitignore etkilerini kontrol edin. Git tarafından atlanan dosyaları körlemesine eklemeyin. CI çalıştırmayın. Değişiklikleri aynı yerel çıktı yoluna alın. Git deposundaki eksik dosyaların silme talebi olarak algılanabileceğini unutmayın.
+
+    & $cb solution-import $repo $state $copy --dry-run
+    if ($LASTEXITCODE) { throw 'Önizleme başarısız' }
+    $digest = Read-Host 'İncelediğiniz son önizlemenin 64 haneli özetini girin'
+    & $cb solution-import $repo $state $copy --approve $digest $review
+    if ($LASTEXITCODE) { throw 'İçe aktarma başarısız' }
+    git -C $review status --short
+    git -C $review diff
+
+Onay sırasında aynı değişiklikler ve kaynak HEAD yeniden denetlenir. Silme ve taşımalar ayrıca --allow-delete ister. İlk denemede bu seçeneği kullanmayın. Yeni dosyalar git diff çıktısında görünmeyebilir. Bunları tek tek inceleyin. İşlem asıl dalı değiştirmez. Geri çevrilmiş isimleri içeren inceleme ağacı gizlidir. Doğrulama ve testlerden sonra birleştirme kararı size aittir.

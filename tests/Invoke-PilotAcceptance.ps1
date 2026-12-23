@@ -72,7 +72,7 @@ try {
     Write-Host "Local test results in $lab"
     $config = Join-Path $lab 'offline.config'
     '<configuration><packageSources><clear /></packageSources></configuration>' | Set-Content $config -Encoding utf8
-    $version = '2.5.0-pilot.19'
+    $version = '2.5.0-pilot.20'
     Invoke-PilotDotNet build CodeBleach.slnx --no-restore -c Release '-m:1'
     Invoke-PilotDotNet build tests/PilotValidation --no-restore -c Release '-m:1'
     Invoke-PilotDotNet pack src/CodeBleach --no-build -c Release -o "$lab/packages" "-p:PackageVersion=$version" '-m:1'

@@ -24,7 +24,7 @@ public static class PilotCli
             {
                 if (args.Length<5)
                 {
-                    Console.WriteLine("solution-import SOURCE STATE OUTPUT (--dry-run | --approve DIGEST REVIEW [--allow-delete])");
+                    Console.WriteLine("solution-import SOURCE STATE OUTPUT (--list-locked | --dry-run | --approve DIGEST REVIEW [--allow-delete])");
                     return args is [_,"--help"] ? 0 : 2;
                 }
                 var checkout=Inventory.Root(args[1]);
@@ -32,6 +32,14 @@ public static class PilotCli
                 var directory=Inventory.Root(args[3]);
                 Inventory.Separate(checkout,vault,directory);
                 var session=Ledger.LoadSolution(vault,directory,checkout);
+                if (args is [_,_,_,_,"--list-locked"])
+                {
+                    foreach (var file in session.Files.Where(f=>f.Synthetic))
+                        Console.WriteLine(JsonSerializer.Serialize(file.Mask));
+                    foreach (var path in session.Solution!.Generated.Keys)
+                        Console.WriteLine(JsonSerializer.Serialize(path));
+                    return 0;
+                }
                 return Import.Review(session,session.Solution!.Policy,vault,directory,args[4..],stop.Token);
             }
             if (args is [_, "--help"])

@@ -56,9 +56,9 @@ public static class SolutionExport
             return 2;
         }
         if (listExcluded && !autoExclude) { Console.Error.WriteLine(Usage); return 2; }
-        if ((redact || autoExclude || exclude.Count>0) && (!skipLocalNuget || state!=null))
+        if ((redact || autoExclude || exclude.Count>0) && !skipLocalNuget)
         {
-            Console.Error.WriteLine("Exclusions and source redaction require --skip-local-nuget and cannot be combined with --state.");
+            Console.Error.WriteLine("Exclusions and source redaction require --skip-local-nuget.");
             return 2;
         }
         if (skipLocalNuget && feeds.Count!=0)
@@ -215,6 +215,8 @@ public static class SolutionExport
                     if (file.Decision!="text" || stubs.ContainsKey(file.Path)) continue;
                     var clean=SourceRedaction.Apply(file,ct);
                     if (clean==file.Text) continue;
+                    // Bind the pre-scrub bytes to the ledger. Preserve any earlier XML hash.
+                    if (state!=null) originals.TryAdd(file.Path,Ledger.Hash(file.Bytes));
                     files[i]=file with { Text=clean };
                     changedFiles++;
                     if (diagnostics) Console.Error.WriteLine($"Redacted (local only): {JsonSerializer.Serialize(file.Path)}");
@@ -344,6 +346,7 @@ public static class SolutionExport
                     {
                         step="protected solution record";
                         var session=SolutionProof.Capture(book,rules,stage,state,originals,generated!,ct);
+                        Console.WriteLine($"Protected source files: {session.Files.Count(f=>f.Synthetic)} locked. Use solution-import SOURCE STATE OUTPUT --list-locked locally.");
                         Directory.CreateDirectory(state);
                         session.Save(state,destination);
                         saved=true;

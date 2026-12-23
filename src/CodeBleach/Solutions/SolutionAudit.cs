@@ -98,6 +98,9 @@ internal static class SolutionAudit
             File.Delete(path);
             using (var file=File.Open(path,FileMode.CreateNew)) file.Write(stub.Bytes);
             hashes[stamp.Mask]=Ledger.Hash(stub.Bytes);
+            // Keep the final audited placeholder immutable during subsequent imports.
+            int index=Array.IndexOf(book.Files,stamp);
+            book.Files[index]=stamp with { Synthetic=true, ExportHash=hashes[stamp.Mask] };
             omit!("gitleaks",stamp.Path);
         }
     }

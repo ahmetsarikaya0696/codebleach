@@ -35,7 +35,7 @@ public partial class PilotTests
         Assert.Equal(samples.Count,actual.Count);
         foreach (var pair in samples) Assert.Equal(pair.Value,actual[pair.Key]);
         Assert.Equal(2,SolutionExport.Run([slnx,"--auto-exclude"]));
-        Assert.Equal(2,SolutionExport.Run([slnx,"--auto-exclude","--skip-local-nuget","--state",State]));
+        Assert.Equal(1,SolutionExport.Run([slnx,"--auto-exclude","--skip-local-nuget","--state",State]));
         Assert.Equal(0,SolutionExport.Run([slnx,"--auto-exclude","--skip-local-nuget","-o",Output]));
         Assert.Equal("<nlog />",File.ReadAllText(Path.Combine(Output,"NLog.config")));
         Assert.Equal("{}",File.ReadAllText(Path.Combine(Output,"efpt.config.json")));

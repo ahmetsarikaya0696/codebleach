@@ -48,6 +48,8 @@ public sealed record SolutionProof(Rules Policy, Dictionary<string,string> Gener
         var local=Inventory.Root(Path.Combine(output,"_local"));
         if (!Generated.ContainsKey("NuGet.Config")) throw new InvalidDataException();
         var paths=new HashSet<string>(StringComparer.Ordinal) { "NuGet.Config" };
+        // Git does not transport an empty _local directory. Root already rejected links/files.
+        if (Directory.Exists(local))
         foreach (var entry in new DirectoryInfo(local).EnumerateFileSystemInfos())
         {
             ct.ThrowIfCancellationRequested();
