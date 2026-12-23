@@ -307,6 +307,12 @@ public static class Scanner
             else foreach (var token in decoded)
                 foreach (var f in Inspect(token.Text,token.Line)) yield return f;
         }
+        if (extension is ".razor" or ".cshtml")
+        {
+            var lines=Microsoft.CodeAnalysis.Text.SourceText.From(file.Text).Lines;
+            foreach (var (start,value) in RazorRedaction.Values(file))
+                foreach (var f in Inspect(value,lines.GetLineFromPosition(start).LineNumber+1)) yield return f;
+        }
         if (!file.Path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)) yield break;
         var tree = syntax.Value;
         var model=semantics.Value;

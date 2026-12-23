@@ -55,6 +55,8 @@ internal static class SourceRedaction
             if (literal.Ancestors().Any(n=>n is BinaryExpressionSyntax or InterpolationSyntax)) continue;
             bool sensitive=Scanner.HasSensitiveTarget(literal) || Assignment(text,literal.SpanStart) ||
                 Scanner.Sensitive.IsMatch(literal.Token.ValueText);
+            if (contextual && !EndpointExpressions.CanReplace(literal) &&
+                EndpointExpressions.IsAddress(literal.Token.ValueText)) continue;
             if (sensitive)
                 edits.Add(new(literal.Span,"\"\""));
             else if (contextual)
@@ -71,6 +73,7 @@ internal static class SourceRedaction
             if (value.ContainsDiagnostics || value.Ancestors().Any(n=>n is BinaryExpressionSyntax or InterpolationSyntax)) continue;
             bool sensitive=Scanner.HasSensitiveTarget(value) || Assignment(text,value.SpanStart) ||
                 Scanner.Sensitive.IsMatch(value.ToString());
+            if (contextual && !EndpointExpressions.CanReplace(value) && EndpointExpressions.HasEndpoint(value)) continue;
             if (sensitive || contextual && EndpointExpressions.HasEndpoint(value))
                 edits.Add(new(value.Span,sensitive ? "\"\"" : EndpointExpressions.Placeholder));
         }

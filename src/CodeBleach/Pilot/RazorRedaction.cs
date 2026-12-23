@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Razor.Language;
 using Microsoft.AspNetCore.Razor.Language.Intermediate;
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Text;
@@ -34,7 +35,15 @@ internal static class RazorRedaction
         return offsets;
     }
 
-    static void Analyze(Item file,CancellationToken ct,List<TextChange>? changes,HashSet<int>? offsets)
+    internal static IEnumerable<(int Start,string Value)> Values(Item file)
+    {
+        var values=new List<(int,string)>();
+        Analyze(file,default,null,null,values);
+        return values;
+    }
+
+    static void Analyze(Item file,CancellationToken ct,List<TextChange>? changes,HashSet<int>? offsets,
+        List<(int,string)>? values=null)
     {
         ct.ThrowIfCancellationRequested();
         string path=file.Path.EndsWith(".razor",StringComparison.OrdinalIgnoreCase) ? "/View.razor" : "/View.cshtml";
@@ -85,10 +94,33 @@ internal static class RazorRedaction
             if (root.ContainsDiagnostics || root.ContainsSkippedText || root.ContainsDirectives) continue;
             int shift=token.AbsoluteIndex-prefix.Length;
             if (offsets!=null) AddQualifiers(root,shift,offsets);
+            if (values!=null)
+            {
+                SemanticModel? model=null;
+                foreach (var expr in root.DescendantNodes().OfType<ExpressionSyntax>())
+                {
+                    if (expr is LiteralExpressionSyntax literal && literal.IsKind(SyntaxKind.StringLiteralExpression))
+                        values.Add((shift+expr.SpanStart,literal.Token.ValueText));
+                    else if (expr.IsKind(SyntaxKind.AddExpression) || expr is InterpolatedStringExpressionSyntax)
+                    {
+                        model??=CSharpSemantics.Bind(root.SyntaxTree);
+                        if (model.GetConstantValue(expr,ct).Value is string value)
+                            values.Add((shift+expr.SpanStart,value));
+                        else if (expr is InterpolatedStringExpressionSyntax interpolated)
+                            foreach (var partText in interpolated.Contents.OfType<InterpolatedStringTextSyntax>())
+                                values.Add((shift+partText.SpanStart,partText.TextToken.ValueText));
+                    }
+                }
+            }
             if (changes==null) continue;
+            var sums=new List<TextChange>();
+            EndpointExpressions.AddConstantUrls(root,sums,ct);
+            foreach (var edit in sums)
+                changes.Add(new(new(shift+edit.Span.Start,edit.Span.Length),
+                    edit.NewText=="\"\"" ? "\"REDACTED\"" : edit.NewText ?? throw new InvalidDataException()));
             foreach (var literal in root.DescendantNodes().OfType<LiteralExpressionSyntax>())
             {
-                if (literal.Kind()!=SyntaxKind.StringLiteralExpression ||
+                if (literal.Kind()!=SyntaxKind.StringLiteralExpression || !EndpointExpressions.CanReplace(literal) ||
                     literal.Ancestors().Any(n=>n is BinaryExpressionSyntax or InterpolationSyntax)) continue;
                 var replacement=Scanner.HasSensitiveTarget(literal) ? "\"REDACTED\"" :
                     Endpoint(literal.Token.ValueText) ? "\"https://redacted.invalid/\"" : null;

@@ -24,4 +24,27 @@ public partial class PilotTests
         var result=SourceRedaction.Apply(file,default,true);
         Assert.Contains(Scanner.Scan(file with {Text=result},1,[]),f=>f.Severity=="block");
     }
+
+    [Theory]
+    [InlineData("C.cs","var url = string.Concat(\"https:\" + \"//host.test/\", \"Canary\");")]
+    [InlineData("C.cs","var url = string.Format(\"https://host.test/{0}\", \"Canary\");")]
+    [InlineData("C.cs","var url = string.Concat(new[] {\"https://host.test/\", \"Canary\"});")]
+    [InlineData("C.razor","@code { string Url => string.Concat(\"host\\u002etest/\", \"Canary\"); }")]
+    [InlineData("View.cshtml","@{ var url = string.Format(\"host\\u002e\" + \"test/{0}\", \"Canary\"); }")]
+    public void ComposedArgumentsNeverLoseTheFindingBehindAnEndpointMask(string path,string source)
+    {
+        var file=new Item(path,"text",source);
+        var result=SourceRedaction.Apply(file,default,true);
+        Assert.Contains(Scanner.Scan(file with { Text=result },1,[]),f=>f.Severity=="block" && f.Rule=="endpoint");
+    }
+
+    [Fact]
+    public void RazorScansAndReplacesEscapedConstantEndpointSums()
+    {
+        var file=new Item("Widget.razor","text","@code { string Link => \"host\\u002e\" + \"test/Canary\"; }");
+        Assert.Contains(Scanner.Scan(file,1,[]),f=>f.Rule=="endpoint");
+        var result=SourceRedaction.Apply(file,default,true);
+        Assert.Equal("@code { string Link => \"https://redacted.invalid/\"; }",result);
+        Assert.DoesNotContain(Scanner.Scan(file with { Text=result },1,[]),f=>f.Severity=="block");
+    }
 }
