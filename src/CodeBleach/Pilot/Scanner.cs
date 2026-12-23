@@ -37,8 +37,8 @@ public static class Scanner
 
     static Regex Pattern(string pattern) => new(pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
         TimeSpan.FromSeconds(1));
-    static readonly Lazy<MetadataReference> CoreLibrary = new(() =>
-        MetadataReference.CreateFromFile(typeof(string).Assembly.Location));
+    static readonly Regex MaskedNamespace = new(
+        @"\bCbAlias[0-9]{6}\.(?:App|Internal|Test|Net|IO)\b",RegexOptions.CultureInvariant,TimeSpan.FromSeconds(1));
 
     const string SensitiveName = @"ad\s*soyad|full.?name|(?:db|smtp|user)?password|pwd|(?:client.?|app.?)?secret|api.?key|(?:access.?|refresh.?)?token|private.?key|connectionstrings?|data source|server";
     internal static readonly Regex Sensitive = Pattern($$"""
@@ -121,9 +121,9 @@ public static class Scanner
 
     // Check only the operator that triggered the match. Never exempt an entire line,
     // decoded string, comment, path or configuration entry.
-    static bool RuntimeAssignment(SyntaxTree tree,int position)
+    static bool RuntimeAssignment(SemanticModel model,int position)
     {
-        var op=tree.GetRoot().FindToken(position);
+        var op=model.SyntaxTree.GetRoot().FindToken(position);
         if (op.SpanStart!=position) return false;
         ExpressionSyntax? value=op.Parent switch
         {
@@ -140,9 +140,12 @@ public static class Scanner
             && literal.Token.Text=="\"\"") return true;
         if (value.IsKind(SyntaxKind.DefaultLiteralExpression) || value.IsKind(SyntaxKind.NullLiteralExpression)
             || value is DefaultExpressionSyntax) return true;
+        if (model.GetConstantValue(value).Value is string { Length:>0 }) return false;
+        if (CSharpSemantics.RuntimeRead(model,value)) return true;
         if (value is ObjectCreationExpressionSyntax creation &&
             creation.Type.ToString() is "CancellationTokenSource" or "CancellationToken" &&
-            creation.ArgumentList?.Arguments.Count==0 && creation.Initializer==null) return true;
+            creation.ArgumentList?.Arguments.Count==0 && creation.Initializer==null &&
+            model.GetTypeInfo(creation).Type is IErrorTypeSymbol) return true;
         if (value is IdentifierNameSyntax identifier && identifier.Identifier.ValueText is "ct" or "fullName" or "adSoyad") return true;
         if (value is AwaitExpressionSyntax awaited) value=awaited.Expression;
         if (value is ElementAccessExpressionSyntax access &&
@@ -175,6 +178,7 @@ public static class Scanner
         var packageLines=extension is ".csproj" or ".props" or ".targets"
             ? PackageIdentityView.AddressLines(file.Text) : null;
         var syntax=new Lazy<SyntaxTree>(()=>CSharpSyntaxTree.ParseText(file.Text));
+        var semantics=new Lazy<SemanticModel>(()=>CSharpSemantics.Bind(syntax.Value));
         int offset=0;
         IEnumerable<Finding> Inspect(string raw, int line, bool sourceLine=false)
         {
@@ -199,7 +203,7 @@ public static class Scanner
                     if ((extension is ".js" or ".ts" or ".razor" or ".cshtml" or ".json") &&
                         SourceRedaction.IsPlaceholder(text,op+1,extension)) continue;
                     if (SourcePatterns.Runtime(text,op,hit.Groups["assignment"].Value,extension)) continue;
-                    if (extension==".cs" && RuntimeAssignment(syntax.Value,offset+op)) continue;
+                    if (extension==".cs" && RuntimeAssignment(semantics.Value,offset+op)) continue;
                     if ((extension is ".razor" or ".cshtml") && text[op]=='=' &&
                         RazorDefault.Matches(text).Any(m=>m.Index<=op && op<m.Index+m.Length)) continue;
                 }
@@ -233,6 +237,9 @@ public static class Scanner
                 // literal and decoded-value checks unchanged.
                 if (extension==".cs" && text==raw && addressInput==raw && addressText==raw)
                 {
+                    addressText=MaskedNamespace.Replace(addressText,m=>
+                        CSharpSemantics.MaskedQualifier(semantics.Value,offset+m.Index,m.Length)
+                            ? m.Value.Replace('.','_') : m.Value);
                     addressText=Regex.Replace(addressText,@"\bSystem\.(?:Net|IO)\b",m=>
                     {
                         var token=syntax.Value.GetRoot().FindToken(offset+m.Index);
@@ -298,10 +305,13 @@ public static class Scanner
         }
         if (!file.Path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)) yield break;
         var tree = syntax.Value;
-        var model = CSharpCompilation.Create("Local", [tree],
-            [CoreLibrary.Value]).GetSemanticModel(tree);
+        var model=semantics.Value;
         foreach (var node in tree.GetRoot().DescendantNodes().OfType<ExpressionSyntax>())
         {
+            if (node is IdentifierNameSyntax or MemberAccessExpressionSyntax &&
+                HasSensitiveTarget(node) && model.GetConstantValue(node).Value is string { Length:>0 })
+                yield return new(number,node.GetLocation().GetLineSpan().StartLinePosition.Line+1,
+                    "personal-or-secret","block") { Shape="constant-reference", Category="credential-assignment" };
             if (node is not (LiteralExpressionSyntax or BinaryExpressionSyntax or InterpolatedStringExpressionSyntax)) continue;
             int line = node.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
             if (HasSensitiveTarget(node) && (node is InterpolatedStringExpressionSyntax ||
