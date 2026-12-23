@@ -8,7 +8,10 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace CodeBleach.Pilot;
 
-public record Finding(int File, int Line, string Rule, string Severity);
+public record Finding(int File, int Line, string Rule, string Severity)
+{
+    internal string? Category { get; init; }
+}
 
 public static class Scanner
 {
@@ -37,7 +40,7 @@ public static class Scanner
         MetadataReference.CreateFromFile(typeof(string).Assembly.Location));
 
     static readonly Regex Sensitive = Pattern("""
-        \b(?:\d{11}|TR(?:\s*\d){24})\b|(?:\+?90[\s-]?)?0?5\d\d(?:[ -]?\d){7}\b|[\w.+-]+@[\w.-]+\.\w+|(?:ad\s*soyad|full.?name|(?:db|smtp|user)?password|pwd|(?:client.?|app.?)?secret|api.?key|(?:access.?|refresh.?)?token|private.?key|connectionstrings?|data source|server)\b["']?\s*[:=]|bearer\s+\S+|-----BEGIN .*PRIVATE KEY|eyJ[\w-]+\.[\w-]+\.
+        \b(?:\d{11}|TR(?:\s*\d){24})\b|(?:\+?90[\s-]?)?0?5\d\d(?:[ -]?\d){7}\b|[\w.+-]+@[\w.-]+\.\w+|(?<assignment>ad\s*soyad|full.?name|(?:db|smtp|user)?password|pwd|(?:client.?|app.?)?secret|api.?key|(?:access.?|refresh.?)?token|private.?key|connectionstrings?|data source|server)\b["']?\s*[:=]|bearer\s+\S+|-----BEGIN .*PRIVATE KEY|eyJ[\w-]+\.[\w-]+\.
         """);
     static readonly Regex Address = Pattern("""
         (?:https?|ftp|wss?)://|\\\\[^\\]|\b[a-z]:[\\/]|(?:\d{1,3}\.){3}\d{1,3}|:\d{2,5}\b|(?:[\w-]+\.)+(?:com|net|org|tr|io|dev|local|internal|test|gov|edu|corp|lan|cloud|app|co|biz|info)\b|(?:^|[\s"=])/(?:home|users|var|opt)/
@@ -129,14 +132,28 @@ public static class Scanner
             if (names.Any(n => ContainsName(text,n))) yield return new(number,line,"dictionary","block");
             foreach (Match hit in Sensitive.Matches(text))
             {
-                if (sourceLine && text==raw && hit.Value[^1] is '=' or ':')
+                if (sourceLine && text==raw && hit.Groups["assignment"].Success)
                 {
                     int op=hit.Index+hit.Length-1;
                     if (extension==".cs" && RuntimeAssignment(syntax.Value,offset+op)) continue;
                     if ((extension is ".razor" or ".cshtml") && text[op]=='=' &&
                         RazorDefault.Matches(text).Any(m=>m.Index<=op && op<m.Index+m.Length)) continue;
                 }
-                yield return new(number,line,"personal-or-secret","block");
+                yield return new(number,line,"personal-or-secret","block")
+                {
+                    Category=hit.Groups["assignment"].Value.ToLowerInvariant() switch
+                    {
+                        "" when hit.Value.StartsWith("Bearer",StringComparison.OrdinalIgnoreCase) => "bearer",
+                        "" when hit.Value.StartsWith("eyJ",StringComparison.OrdinalIgnoreCase) => "jwt",
+                        "" when hit.Value.StartsWith("-----",StringComparison.Ordinal) => "key-material",
+                        "" when hit.Value.Contains('@') => "email",
+                        "" => "personal-number",
+                        "server" or "data source" or "connectionstrings" or "connectionstring" => "connection",
+                        var key when key.EndsWith("token",StringComparison.Ordinal) => "token-assignment",
+                        var key when key.EndsWith("name",StringComparison.Ordinal) || key.EndsWith("soyad",StringComparison.Ordinal) => "name-assignment",
+                        _ => "credential-assignment"
+                    }
+                };
                 break;
             }
             // A project suffix such as Product.App.csproj is not a network destination.
