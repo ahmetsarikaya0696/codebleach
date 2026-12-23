@@ -13,6 +13,7 @@ public static class Inventory
     const int Limit = 4 * 1024 * 1024;
     static readonly HashSet<string> TextTypes = new(
         ".cs .razor .cshtml .hbs .handlebars .js .ts .css .scss .sql .resx .json .xml .config .sln .slnx .csproj .props .targets .txt .md .html .yml .yaml .editorconfig .sh .ps1 .cmd .bat .gitignore .gitattributes".Split(' '), StringComparer.OrdinalIgnoreCase);
+    internal static bool IsText(string path)=>TextTypes.Contains(Path.GetExtension(path));
     static readonly HashSet<string> Omit = new(
         ".git .hg .svn $tf $tf1 .tf .tfs .vs .idea .vscode bin obj node_modules packages .codebleach .codebleach-rules.json .nuget nuget.config .pfx .p12 .cer .pem .key .crt .zip .tar .gz .7z .rar .db .sqlite .mdf .bak .log .png .jpg .jpeg .ico .svg .gif .webp .user .suo".Split(' '), StringComparer.OrdinalIgnoreCase);
     static readonly UTF8Encoding Strict = new(false, true);
@@ -74,7 +75,8 @@ public static class Inventory
     }
 
     public static List<Item> Read(string root, CancellationToken ct = default, bool rejectEmptyDirectories = false,
-        Func<string,bool,bool>? include = null, Action<string,string>? report = null)
+        Func<string,bool,bool>? include = null, Action<string,string>? report = null,
+        Func<string,bool>? skipFile = null)
     {
         root = Root(root);
         var result = new List<Item>();
@@ -96,6 +98,7 @@ public static class Inventory
                     catch (InvalidDataException) { throw Failure("INVALID_NAME",relative); }
                     if (!names.Add(entry.Name.Normalize())) throw Failure("NAME_COLLISION",relative);
                     if (entry.Attributes.HasFlag(FileAttributes.ReparsePoint)) throw Failure("LINK_OR_JUNCTION",relative);
+                    if (entry is FileInfo && skipFile?.Invoke(relative)==true) continue;
                     string path = relative;
                     if (Omit.Contains(entry.Name) || Omit.Contains(entry.Extension) ||
                         entry.Name.StartsWith(".env", StringComparison.OrdinalIgnoreCase))

@@ -184,7 +184,8 @@ public sealed class SolutionGraph
         }
     }
 
-    public List<Item> Read(CancellationToken ct=default,IEnumerable<string>? exclude=null,Action<string,string>? report=null)
+    public List<Item> Read(CancellationToken ct=default,IEnumerable<string>? exclude=null,Action<string,string>? report=null,
+        Action<string,string>? skipped=null, string[]? images=null)
     {
         var omitted=new HashSet<string>(StringComparer.Ordinal);
         foreach (var raw in exclude ?? [])
@@ -213,7 +214,15 @@ public sealed class SolutionGraph
                 Directory.EnumerateFiles(Path.Combine(Root,path),"*.csproj").Any()) return false;
             return folders.Any(f=>path.StartsWith(f,StringComparison.OrdinalIgnoreCase));
         }
-        var files=Inventory.Read(Root,ct,include:Include,report:report);
+        bool SkipFile(string path)
+        {
+            if (required.Contains(path) || images?.Contains(path)==true) return false;
+            var reason=SourceExclusions.Reason(path);
+            if (reason==null) return false;
+            skipped!(reason,path);
+            return true;
+        }
+        var files=Inventory.Read(Root,ct,include:Include,report:report,skipFile:skipped==null ? null : SkipFile);
         if (omitted.Count>0) throw Inventory.Failure("EXCLUSION_NOT_FOUND",omitted.First());
         var missing=required.Except(files.Select(f=>f.Path),IgnoreCase).FirstOrDefault();
         if (missing!=null) throw Inventory.Failure("MISSING_REFERENCE",missing);
