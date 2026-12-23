@@ -81,3 +81,5 @@ Otomatik tarama anonimlik garantisi vermez. Paylaşmadan önce kaynakları, yere
 Hata kodu varsayılan olarak gösterilir. --diagnostics eklerseniz göreli dosya yolunu yerel konsolda görürsünüz. Yolu paylaşmayın. INVALID_UTF8 veya CONTROL_CHARACTER için önce dosyanın metin olduğundan emin olun. TOTAL_OVER_128_MIB toplam sınırdır, gösterilen dosya yalnızca sınırın aşıldığı noktadır.
 
 Tek yönlü --skip-local-nuget modunda gereksiz bir dosyayı veya klasörü --exclude 'Web/wwwroot/vendor' ile dışarıda bırakabilirsiniz. Yol kaynak köküne göre tam yazılmalıdır. Birden çok yol için seçeneği tekrarlayın. Bu seçenek --state ile kullanılamaz. Açıkça başvurulan zorunlu dosyalar dışlanamaz. Eksik dosyalar derleme ve uygulama davranışını etkileyebilir.
+
+pilot.9 sürümü .hbs ve .handlebars dosyalarını UTF-8 metin olarak tarar ve maskeler. Envanterde karşılaşılan bağımsız dosya sorunlarını aynı çalıştırmada bildirir. Sorun varken kısmi çıktı yayımlanmaz. Erişim hatası, zorunlu başvuru veya sonraki maskeleme aşaması ayrıca işlemi durdurabilir.
