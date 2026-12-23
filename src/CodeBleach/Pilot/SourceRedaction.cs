@@ -1,0 +1,76 @@
+using System.Text.RegularExpressions;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Text;
+
+namespace CodeBleach.Pilot;
+
+internal static class SourceRedaction
+{
+    static readonly Regex Contact=new(
+        @"(?<![\w.+-])(?:[\w.+-]+@[\w.-]+\.\w+|\d{11}|TR(?:[ ]*\d){24}|(?:\+?90[ -]?)?0?5\d\d(?:[ -]?\d){7})(?![\w-])",
+        RegexOptions.CultureInvariant|RegexOptions.IgnoreCase,TimeSpan.FromSeconds(1));
+
+    // Only simple, complete quoted values. Leave escapes, templates and expressions for review.
+    static readonly Regex Quoted=new("""
+        (?<quote>["'])(?<body>[^"'\\\r\n`$]*?)\k<quote>(?=[ \t]*(?:[,;)}\]]|\r?$))
+        """,RegexOptions.Multiline|RegexOptions.CultureInvariant,TimeSpan.FromSeconds(1));
+
+    static readonly Regex Marker=new("""
+        \G[ \t]*(?:"REDACTED"|'REDACTED')[ \t]*(?<end>[,;)}\]]|\r?$)
+        """,RegexOptions.CultureInvariant,TimeSpan.FromSeconds(1));
+
+    internal static bool IsPlaceholder(string line,int start,string extension)
+    {
+        var marker=Marker.Match(line,start);
+        return marker.Success && (extension==".json" || marker.Groups["end"].Value.Trim().Length>0);
+    }
+
+    static bool Terminated(string text,int i)
+    {
+        while (i<text.Length && text[i] is ' ' or '\t') i++;
+        return i<text.Length && ",;)}]".Contains(text[i]);
+    }
+
+    static bool Assignment(string text,int start)
+    {
+        int i=start-1;
+        while (i>=0 && text[i] is ' ' or '\t') i--;
+        if (i<0 || text[i] is not ('=' or ':')) return false;
+        var prefix=text[Math.Max(0,i-128)..(i+1)];
+        return Scanner.Sensitive.Matches(prefix).Any(m=>m.Groups["assignment"].Success && m.Index+m.Length==prefix.Length);
+    }
+
+    static string CSharp(string text,CancellationToken ct)
+    {
+        var source=SourceText.From(text);
+        var root=CSharpSyntaxTree.ParseText(source,cancellationToken:ct).GetRoot(ct);
+        var edits=new List<TextChange>();
+        foreach (var literal in root.DescendantNodes().OfType<LiteralExpressionSyntax>())
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!literal.IsKind(SyntaxKind.StringLiteralExpression) || literal.ContainsDiagnostics) continue;
+            if (!Assignment(text,literal.SpanStart) && !Scanner.Sensitive.IsMatch(literal.Token.ValueText)) continue;
+            // Do not remove the prefix of a compound value and leave a secret suffix.
+            if (literal.Ancestors().Any(n=>n is BinaryExpressionSyntax or InterpolationSyntax)) continue;
+            edits.Add(new(literal.Span,"\"\""));
+        }
+        return source.WithChanges(edits).ToString();
+    }
+
+    internal static string Apply(Item file,CancellationToken ct)
+    {
+        string text=file.Text;
+        var ext=Path.GetExtension(file.Path).ToLowerInvariant();
+        if (ext is not (".cs" or ".js" or ".ts" or ".cshtml" or ".razor" or ".json" or ".txt" or ".md" or ".html" or ".hbs" or ".handlebars" or ".scss" or ".css"))
+            return text;
+        if (!Scanner.Sensitive.IsMatch(text) || text.Contains("PRIVATE KEY",StringComparison.OrdinalIgnoreCase)) return text;
+        if (ext==".cs") return CSharp(text,ct);
+        if (ext is ".js" or ".ts" or ".json" or ".cshtml" or ".razor")
+            text=Quoted.Replace(text,m=>Assignment(text,m.Index) && (ext==".json" ||
+                Terminated(text,m.Index+m.Length))
+                ? m.Groups["quote"].Value+"REDACTED"+m.Groups["quote"].Value : m.Value);
+        return Contact.Replace(text,m=>m.Value.Contains('@') ? "REDACTED_EMAIL" : "0");
+    }
+}

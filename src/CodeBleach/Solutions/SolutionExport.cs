@@ -7,7 +7,7 @@ namespace CodeBleach.Solutions;
 
 public static class SolutionExport
 {
-    const string Usage="codebleach <solution.slnx> [-o <new-directory>] [--rules <json>] [--root <source-root>] [--feed <local-directory> | --skip-local-nuget] [--gitleaks <executable>] [--state <private-directory>] [--diagnostics] [--auto-exclude] [--list-excluded] [--exclude <relative-path>]";
+    const string Usage="codebleach <solution.slnx> [-o <new-directory>] [--rules <json>] [--root <source-root>] [--feed <local-directory> | --skip-local-nuget] [--gitleaks <executable>] [--state <private-directory>] [--diagnostics] [--auto-exclude] [--redact-source] [--list-excluded] [--exclude <relative-path>]";
     static readonly HashSet<string> FrameworkNames=new(StringComparer.OrdinalIgnoreCase)
         {"System","Microsoft","App","Client","Web","Api","Server","Shared","Tests","Solution","Core","Common","Library","Test","Services","Domain","Data","Program","Application","Infrastructure","Blazor","Model","Models","Service","Project","Sample"};
 
@@ -19,10 +19,11 @@ public static class SolutionExport
         string? scanner=Environment.GetEnvironmentVariable("CODEBLEACH_GITLEAKS");
         var feeds=new List<string>();
         var exclude=new List<string>();
-        bool listExcluded=false,autoExclude=false,diagnostics=false,skipLocalNuget=false;
+        bool redact=false,listExcluded=false,autoExclude=false,diagnostics=false,skipLocalNuget=false;
         for (int i=1;i<args.Length;i++)
         {
             if (args[i]=="--list-excluded") { listExcluded=true; continue; }
+            if (args[i]=="--redact-source") { redact=true; continue; }
             if (args[i]=="--auto-exclude") { autoExclude=true; continue; }
             if (args[i]=="--diagnostics") { diagnostics=true; continue; }
             if (args[i]=="--skip-local-nuget")
@@ -49,9 +50,9 @@ public static class SolutionExport
             i++;
         }
         if (listExcluded && !autoExclude) { Console.Error.WriteLine(Usage); return 2; }
-        if ((autoExclude || exclude.Count>0) && (!skipLocalNuget || state!=null))
+        if ((redact || autoExclude || exclude.Count>0) && (!skipLocalNuget || state!=null))
         {
-            Console.Error.WriteLine("Exclusions require --skip-local-nuget and cannot be combined with --state.");
+            Console.Error.WriteLine("Exclusions and source redaction require --skip-local-nuget and cannot be combined with --state.");
             return 2;
         }
         if (skipLocalNuget && feeds.Count!=0)
@@ -196,6 +197,23 @@ public static class SolutionExport
                 settings.Remove();
                 if (state!=null) originals.Add(file.Path,Ledger.Hash(file.Bytes));
                 files[i]=file with {Text=document.ToString(SaveOptions.DisableFormatting)};
+            }
+            if (redact)
+            {
+                step="source redaction";
+                int changedFiles=0;
+                for (int i=0;i<files.Count;i++)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var file=files[i];
+                    if (file.Decision!="text" || stubs.ContainsKey(file.Path)) continue;
+                    var clean=SourceRedaction.Apply(file,ct);
+                    if (clean==file.Text) continue;
+                    files[i]=file with { Text=clean };
+                    changedFiles++;
+                    if (diagnostics) Console.Error.WriteLine($"Redacted (local only): {JsonSerializer.Serialize(file.Path)}");
+                }
+                Console.Error.WriteLine($"Redacted values in {changedFiles} source files. Review changes before sharing.");
             }
             step="source masking";
             var failures=new SortedDictionary<string,int>();

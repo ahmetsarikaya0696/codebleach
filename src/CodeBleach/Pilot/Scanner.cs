@@ -39,7 +39,7 @@ public static class Scanner
     static readonly Lazy<MetadataReference> CoreLibrary = new(() =>
         MetadataReference.CreateFromFile(typeof(string).Assembly.Location));
 
-    static readonly Regex Sensitive = Pattern("""
+    internal static readonly Regex Sensitive = Pattern("""
         \b(?:\d{11}|TR(?:\s*\d){24})\b|(?:\+?90[\s-]?)?0?5\d\d(?:[ -]?\d){7}\b|[\w.+-]+@[\w.-]+\.\w+|(?<assignment>ad\s*soyad|full.?name|(?:db|smtp|user)?password|pwd|(?:client.?|app.?)?secret|api.?key|(?:access.?|refresh.?)?token|private.?key|connectionstrings?|data source|server)\b["']?\s*[:=]|bearer\s+\S+|-----BEGIN .*PRIVATE KEY|eyJ[\w-]+\.[\w-]+\.
         """);
     static readonly Regex Address = Pattern("""
@@ -95,6 +95,8 @@ public static class Scanner
             _ => null
         };
         if (value==null || value.ContainsDiagnostics || value.IsMissing) return false;
+        if (value is LiteralExpressionSyntax literal && literal.IsKind(SyntaxKind.StringLiteralExpression)
+            && literal.Token.Text=="\"\"") return true;
         if (value.IsKind(SyntaxKind.DefaultLiteralExpression) || value.IsKind(SyntaxKind.NullLiteralExpression)
             || value is DefaultExpressionSyntax) return true;
         if (value is AwaitExpressionSyntax awaited) value=awaited.Expression;
@@ -135,6 +137,8 @@ public static class Scanner
                 if (sourceLine && text==raw && hit.Groups["assignment"].Success)
                 {
                     int op=hit.Index+hit.Length-1;
+                    if ((extension is ".js" or ".ts" or ".razor" or ".cshtml" or ".json") &&
+                        SourceRedaction.IsPlaceholder(text,op+1,extension)) continue;
                     if (extension==".cs" && RuntimeAssignment(syntax.Value,offset+op)) continue;
                     if ((extension is ".razor" or ".cshtml") && text[op]=='=' &&
                         RazorDefault.Matches(text).Any(m=>m.Index<=op && op<m.Index+m.Length)) continue;
