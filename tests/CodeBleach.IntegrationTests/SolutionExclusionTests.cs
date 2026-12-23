@@ -27,6 +27,8 @@ public partial class PilotTests
         }
         File.WriteAllText(Path.Combine(Source,"Report.hbs"),"OrnekKent {{name}}");
         File.WriteAllText(Path.Combine(Source,"wwwroot/js/site.js"),"const title='OrnekKent';");
+        File.WriteAllText(Path.Combine(Source,"NLog.config"),"<nlog connectionString='Server=example'/>");
+        File.WriteAllText(Path.Combine(Source,"efpt.config.json"),"""{"ConnectionString":"Server=example"}""");
         var actual=new Dictionary<string,string>();
         var graph=new SolutionGraph(slnx,skipLocalNuget:true);
         graph.Read(skipped:(reason,path)=>actual.Add(path,reason));
@@ -35,6 +37,8 @@ public partial class PilotTests
         Assert.Equal(2,SolutionExport.Run([slnx,"--auto-exclude"]));
         Assert.Equal(2,SolutionExport.Run([slnx,"--auto-exclude","--skip-local-nuget","--state",State]));
         Assert.Equal(0,SolutionExport.Run([slnx,"--auto-exclude","--skip-local-nuget","-o",Output]));
+        Assert.Equal("<nlog />",File.ReadAllText(Path.Combine(Output,"NLog.config")));
+        Assert.Equal("{}",File.ReadAllText(Path.Combine(Output,"efpt.config.json")));
         Assert.All(samples.Keys,path=>Assert.False(File.Exists(Path.Combine(Output,path))));
         Assert.Contains("{{name}}",File.ReadAllText(Path.Combine(Output,"Report.hbs")));
         Assert.Contains("CbAlias",File.ReadAllText(Path.Combine(Output,"wwwroot/js/site.js")));
