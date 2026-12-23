@@ -8,6 +8,13 @@ public static class ProcessRunner
 
     public static byte[] Bytes(string dir, string exe, params string[] args)
     {
+        var result=Capture(dir,exe,args);
+        if (result.ExitCode!=0) throw new InvalidDataException();
+        return result.Output;
+    }
+
+    internal static (int ExitCode,byte[] Output) Capture(string dir,string exe,string[] args,int? limit=null,params string[] unset)
+    {
         var info = new ProcessStartInfo(exe)
         {
             WorkingDirectory = dir, UseShellExecute = false,
@@ -16,9 +23,11 @@ public static class ProcessRunner
         foreach (var arg in args) info.ArgumentList.Add(arg);
         foreach (var key in info.Environment.Keys.Where(k => k.StartsWith("GIT_", StringComparison.OrdinalIgnoreCase)).ToList())
             info.Environment.Remove(key);
+        foreach (var key in unset) info.Environment.Remove(key);
         using var process = Process.Start(info)!;
         using var buffer = new MemoryStream();
-        var output = process.StandardOutput.BaseStream.CopyToAsync(buffer);
+        var stdout = process.StandardOutput.BaseStream;
+        var output = limit is int max ? CopyLimited(stdout,buffer,max) : stdout.CopyToAsync(buffer);
         var error = process.StandardError.BaseStream.CopyToAsync(Stream.Null);
         if (!process.WaitForExit(120000))
         {
@@ -26,9 +35,24 @@ public static class ProcessRunner
             throw new TimeoutException();
         }
         error.GetAwaiter().GetResult();
-        if (process.ExitCode != 0) throw new InvalidDataException();
         output.GetAwaiter().GetResult();
-        return buffer.ToArray();
+        return (process.ExitCode,buffer.ToArray());
+    }
+
+    static async Task CopyLimited(Stream input,MemoryStream destination,int limit)
+    {
+        byte[] chunk=new byte[81920];
+        int read;
+        while ((read=await input.ReadAsync(chunk))>0)
+        {
+            if (destination.Length+read>limit)
+            {
+                // Keep draining the pipe so the child can finish even on an oversized report.
+                await input.CopyToAsync(Stream.Null);
+                throw new InvalidDataException();
+            }
+            destination.Write(chunk,0,read);
+        }
     }
 
     public static string Git(string dir, params string[] args) => Run(dir, "git",

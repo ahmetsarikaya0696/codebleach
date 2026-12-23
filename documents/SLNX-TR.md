@@ -151,3 +151,16 @@ Açık Stubs girdileri, dosya yolu denetimleri ve Gitleaks engelleri bu yolla ge
 Adres denetimi geçerli MSBuild XML belgelerinde ItemGroup altındaki PackageReference, PackageVersion, GlobalPackageReference ve PackageDownload öğelerinin basit Include, Update ve Remove kimliklerini tanır. Example.NET gibi bir paket adı tek başına ağ adresi bulgusu oluşturmaz. Yalnızca adres taramasının geçici görünümü değişir. Gerçek URL, IP, ayrı öznitelikler, açıklamalar ve sözlük kuralları denetlenmeye devam eder.
 
 --skip-local-nuget paket kaynağını doğrulamaz. Kurum içi paket kimlikleri de korunabilir. Dışarıyla paylaşmadan önce proje ve merkezi paket dosyalarını yerelde inceleyin. Gizlenmesi gereken adları kuralların Names dizisine ekleyin. Stubbed sayısı sıfırdan büyükse bazı dosyaların tüm içeriği çıkarılmıştır.
+
+### Pilot 19
+
+Windows’ta alt klasörlü kaynak yolları ve diskteki dosyalar aynı göreli yol biçiminde karşılaştırılır. Son denetim, Gitleaks taramasını, dosya bütünlüğünü ve çözüm referanslarını ayrı ayrı raporlar. Eksik, değiştirilmiş, fazladan eklenmiş veya bağlantıya çevrilmiş dosyalar çıktıyı engeller.
+
+`--stub-blocked` ile Gitleaks bir kaynak dosyasında bulgu bildirirse CodeBleach yalnızca desteklenen dosyaların kopyasındaki içeriği tamamen kaldırabilir. Ardından bütün kopyayı tekrar tarar ve dosya özetlerini yeniden doğrular. `Stubbed` toplamındaki `gitleaks` sayısı bu yolla değiştirilen dosyaları gösterir. Proje ve yapılandırma dosyalarındaki Gitleaks bulguları, açık `Stubs` girdilerindeki bulgular ve ikinci taramada kalan bulgular çıktıyı durdurur. Bu seçenek olmadan tüm Gitleaks bulguları engelleyicidir.
+
+Gitleaks 8.24.3 ile doğrulanan bu sürüm varsayılan kuralları çalıştırır. Ortamda özel bir Gitleaks yapılandırması tanımlıysa ayrıca onu da çalıştırır. Kaynak içindeki `gitleaks:allow` yorumları bulguları bastırmaz. Ham rapor dosyaya yazılmaz.
+
+- `GITLEAKS_PROCESS_FAILED` durumunda Gitleaks sürümünü ve varsa özel yapılandırma yolunu kontrol edin.
+- `GITLEAKS_INVALID_REPORT` veya `GITLEAKS_REPORT_TOO_LARGE` raporun doğrulanamadığını veya 16 MiB sınırını aştığını gösterir.
+- `STAGED_*` ve `MISSING_REFERENCE` için yerelde `--diagnostics` ile dosya yolunu inceleyin. Tanılama çıktısını paylaşmayın.
+- Başarı için çıkış kodu 0 olmalı ve `Local review copy` görünmelidir. `Incomplete review` görünen kopyada eksik dosya içerikleri vardır. Derleme veya dağıtım amacıyla kullanmayın.
