@@ -6,6 +6,8 @@ namespace CodeBleach.Pilot;
 // Only the protected local ledger knows the original names and the generated-file hashes.
 public sealed record SolutionProof(Rules Policy, Dictionary<string,string> Generated)
 {
+    public ExportNotes? Notes { get; init; }
+
     // Public correlation marker only. The authenticated hash stays in the local
     // DPAPI ledger. It catches accidentally returning another project's USB copy.
     internal const string SessionFile="CodeBleach.Session.json";

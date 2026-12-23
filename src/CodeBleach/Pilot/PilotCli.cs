@@ -25,7 +25,7 @@ public static class PilotCli
             {
                 if (args.Length<5)
                 {
-                    Console.WriteLine("solution-import SOURCE STATE OUTPUT (--list-locked | --dry-run | --approve DIGEST REVIEW [--allow-delete]) [--diagnostics]");
+                    Console.WriteLine("solution-import SOURCE STATE OUTPUT (--readiness | --list-locked | --dry-run | --approve DIGEST REVIEW [--allow-delete]) [--diagnostics]");
                     return args is [_,"--help"] ? 0 : 2;
                 }
                 bool diagnostics=args[^1]=="--diagnostics";
@@ -35,6 +35,11 @@ public static class PilotCli
                 var directory=Inventory.Root(args[3]);
                 Inventory.Separate(checkout,vault,directory);
                 var session=Ledger.LoadSolution(vault,directory,checkout);
+                if (args is [_,_,_,_,"--readiness"])
+                {
+                    Console.WriteLine(DevelopmentReport.Create(session,directory,diagnostics,stop.Token));
+                    return 0;
+                }
                 if (args is [_,_,_,_,"--list-locked"])
                 {
                     foreach (var file in session.Files.Where(f=>f.Synthetic))
