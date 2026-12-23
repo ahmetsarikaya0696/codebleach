@@ -145,3 +145,9 @@ Açık Stubs girdileri, dosya yolu denetimleri ve Gitleaks engelleri bu yolla ge
 --redact-source desteklenen kaynak metinlerinde tanınan sabit URL’leri https://redacted.invalid/ ile değiştirir. Yol, sorgu ve fragment kaybolur. Bu değişiklik kopyanın davranışını etkiler. Adresin tamamı tanınamadığında engel kalabilir.
 
 --stub-blocked ile adres içeren .config dosyaları gerekirse boş configuration belgesiyle değiştirilir. .csproj dosyalarında adres içeren bazı özellikler, yorumlar ve metadata ayıklanır. Proje ve paket referansları korunur. Kalan engeller, açık Stubs girdileri ve nihai denetimler geçilemez. Dört parçalı sürümler belirli MSBuild sürüm alanlarında tanınır. Denetim özetindeki köşeli parantezler ilk eşleşmenin bağlamını ve türünü belirtir. Olası eksikler için Stubbed ve Trimmed sayılarını kontrol edin.
+
+### Pilot 18
+
+Adres denetimi geçerli MSBuild XML belgelerinde ItemGroup altındaki PackageReference, PackageVersion, GlobalPackageReference ve PackageDownload öğelerinin basit Include, Update ve Remove kimliklerini tanır. Example.NET gibi bir paket adı tek başına ağ adresi bulgusu oluşturmaz. Yalnızca adres taramasının geçici görünümü değişir. Gerçek URL, IP, ayrı öznitelikler, açıklamalar ve sözlük kuralları denetlenmeye devam eder.
+
+--skip-local-nuget paket kaynağını doğrulamaz. Kurum içi paket kimlikleri de korunabilir. Dışarıyla paylaşmadan önce proje ve merkezi paket dosyalarını yerelde inceleyin. Gizlenmesi gereken adları kuralların Names dizisine ekleyin. Stubbed sayısı sıfırdan büyükse bazı dosyaların tüm içeriği çıkarılmıştır.

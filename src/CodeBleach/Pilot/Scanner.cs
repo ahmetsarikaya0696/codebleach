@@ -136,17 +136,24 @@ public static class Scanner
             yield break;
         }
         var extension=Path.GetExtension(file.Path).ToLowerInvariant();
+        var packageLines=extension is ".csproj" or ".props" or ".targets"
+            ? PackageIdentityView.AddressLines(file.Text) : null;
         var syntax=new Lazy<SyntaxTree>(()=>CSharpSyntaxTree.ParseText(file.Text));
         int offset=0;
         IEnumerable<Finding> Inspect(string raw, int line, bool sourceLine=false)
         {
-            var text = raw;
-            for (int pass=0;pass<3;pass++)
+            string Decode(string input)
             {
-                var decoded = WebUtility.HtmlDecode(Uri.UnescapeDataString(text));
-                if (decoded == text) break;
-                text = decoded;
+                var text=input;
+                for (int pass=0;pass<3;pass++)
+                {
+                    var decoded = WebUtility.HtmlDecode(Uri.UnescapeDataString(text));
+                    if (decoded == text) break;
+                    text = decoded;
+                }
+                return text;
             }
+            var text=Decode(raw);
             if (names.Any(n => ContainsName(text,n))) yield return new(number,line,"dictionary","block");
             foreach (Match hit in Sensitive.Matches(text))
             {
@@ -180,7 +187,9 @@ public static class Scanner
                 break;
             }
             // A project suffix such as Product.App.csproj is not a network destination.
-            var addressText = Regex.Replace(text, @"(?<=\w)\.App(?=\.csproj\b)", "_App");
+            var addressInput=sourceLine && packageLines!=null && packageLines[line-1]!=raw
+                ? Decode(packageLines[line-1]) : text;
+            var addressText = Regex.Replace(addressInput, @"(?<=\w)\.App(?=\.csproj\b)", "_App");
             if (sourceLine)
             {
                 switch (Path.GetExtension(file.Path).ToLowerInvariant())
