@@ -40,8 +40,14 @@ public static class Scanner
     static readonly Lazy<MetadataReference> CoreLibrary = new(() =>
         MetadataReference.CreateFromFile(typeof(string).Assembly.Location));
 
-    internal static readonly Regex Sensitive = Pattern("""
-        \b(?:\d{11}|TR(?:\s*\d){24})\b|(?:\+?90[\s-]?)?0?5\d\d(?:[ -]?\d){7}\b|[\w.+-]+@[\w.-]+\.\w+|(?<assignment>ad\s*soyad|full.?name|(?:db|smtp|user)?password|pwd|(?:client.?|app.?)?secret|api.?key|(?:access.?|refresh.?)?token|private.?key|connectionstrings?|data source|server)\b["']?\s*[:=]|bearer\s+\S+|-----BEGIN .*PRIVATE KEY|eyJ[\w-]+\.[\w-]+\.
+    const string SensitiveName = @"ad\s*soyad|full.?name|(?:db|smtp|user)?password|pwd|(?:client.?|app.?)?secret|api.?key|(?:access.?|refresh.?)?token|private.?key|connectionstrings?|data source|server";
+    internal static readonly Regex Sensitive = Pattern($$"""
+        \b(?:\d{11}|TR(?:\s*\d){24})\b|(?:\+?90[\s-]?)?0?5\d\d(?:[ -]?\d){7}\b|[\w.+-]+@[\w.-]+\.\w+|(?<assignment>{{SensitiveName}})\b["']?\s*[:=]|bearer\s+\S+|-----BEGIN .*PRIVATE KEY|eyJ[\w-]+\.[\w-]+\.
+        """);
+    // Raw markup and script text do not have a standalone C# syntax tree.
+    // Catch keys split from their operator, dictionary writes and Razor auto-properties.
+    static readonly Regex IndirectAssignment = Pattern($$$"""
+        (?:{{{SensitiveName}}})\b["']?(?:[ \t]*[\r\n]\s*[:=]|\s*\]\s*=|\s*\{(?:\s*(?:(?:private|protected|internal)\s+)?(?:get|set|init)\s*;){1,2}\s*\}\s*=)
         """);
     static readonly Regex Address = Pattern("""
         (?:https?|ftp|wss?)://|\\\\[^\\]|\b[a-z]:[\\/]|(?:\d{1,3}\.){3}\d{1,3}|:\d{2,5}\b|(?:[\w-]+\.)+(?:com|net|org|tr|io|dev|local|internal|test|gov|edu|corp|lan|cloud|app|co|biz|info)\b|(?:^|[\s"=])/(?:home|users|var|opt)/
@@ -85,6 +91,34 @@ public static class Scanner
         return tokens;
     }
 
+    // Use decoded Roslyn identifiers and keys. Looking immediately before the
+    // literal misses auto-properties, multiline declarations and indexer writes.
+    internal static bool HasSensitiveTarget(ExpressionSyntax expression)
+    {
+        static string? Key(BracketedArgumentListSyntax list) =>
+            list.Arguments.Count==1 && list.Arguments[0].Expression is LiteralExpressionSyntax key
+                ? key.Token.ValueText : null;
+        while (expression.Parent is ParenthesizedExpressionSyntax wrapper) expression=wrapper;
+        string? name=expression.Parent switch
+        {
+            EqualsValueClauseSyntax {Parent:VariableDeclaratorSyntax v} => v.Identifier.ValueText,
+            EqualsValueClauseSyntax {Parent:PropertyDeclarationSyntax p} => p.Identifier.ValueText,
+            EqualsValueClauseSyntax {Parent:ParameterSyntax p} => p.Identifier.ValueText,
+            ArrowExpressionClauseSyntax {Parent:PropertyDeclarationSyntax p} => p.Identifier.ValueText,
+            ArgumentSyntax {NameColon: { } label} => label.Name.Identifier.ValueText,
+            AssignmentExpressionSyntax a when a.Right==expression => a.Left switch
+            {
+                IdentifierNameSyntax id => id.Identifier.ValueText,
+                MemberAccessExpressionSyntax m => m.Name.Identifier.ValueText,
+                ElementAccessExpressionSyntax index => Key(index.ArgumentList),
+                ImplicitElementAccessSyntax index => Key(index.ArgumentList),
+                _ => null
+            },
+            _ => null
+        };
+        return name!=null && Sensitive.Matches(name+"=").Any(m=>m.Groups["assignment"].Success);
+    }
+
     // Check only the operator that triggered the match. Never exempt an entire line,
     // decoded string, comment, path or configuration entry.
     static bool RuntimeAssignment(SyntaxTree tree,int position)
@@ -97,6 +131,8 @@ public static class Scanner
             AssignmentExpressionSyntax assignment => assignment.Right,
             BinaryExpressionSyntax comparison when comparison.IsKind(SyntaxKind.EqualsExpression) => comparison.Right,
             NameColonSyntax { Parent: ArgumentSyntax argument } => argument.Expression,
+            ArrowExpressionClauseSyntax { Parent: PropertyDeclarationSyntax, Expression: LiteralExpressionSyntax literalValue }
+                when literalValue.Token.Text=="\"\"" => literalValue,
             _ => null
         };
         if (value==null || value.ContainsDiagnostics || value.IsMissing) return false;
@@ -192,6 +228,22 @@ public static class Scanner
             var addressText = Regex.Replace(addressInput, @"(?<=\w)\.App(?=\.csproj\b)", "_App");
             if (sourceLine)
             {
+                // Roslyn distinguishes a framework type/member qualifier from a
+                // hostname in a string, comment, or interpolated text. Keep all other
+                // literal and decoded-value checks unchanged.
+                if (extension==".cs" && text==raw && addressInput==raw && addressText==raw)
+                {
+                    addressText=Regex.Replace(addressText,@"\bSystem\.(?:Net|IO)\b",m=>
+                    {
+                        var token=syntax.Value.GetRoot().FindToken(offset+m.Index);
+                        if (token.SpanStart!=offset+m.Index || token.ValueText!="System")
+                            return m.Value;
+                        return token.Parent?.AncestorsAndSelf().Any(n=>
+                            n is QualifiedNameSyntax or MemberAccessExpressionSyntax &&
+                            n.SpanStart==offset+m.Index && n.Span.End>=offset+m.Index+m.Length)==true
+                            ? "Framework" : m.Value;
+                    });
+                }
                 switch (Path.GetExtension(file.Path).ToLowerInvariant())
                 {
                     case ".cs": case ".razor": case ".cshtml":
@@ -228,6 +280,13 @@ public static class Scanner
             foreach (var f in Inspect(line,index,true)) yield return f;
             offset+=line.Length+1;
         }
+        if (extension is ".razor" or ".cshtml" or ".js" or ".ts" or ".json")
+        {
+            var extra=IndirectAssignment.Match(file.Text);
+            if (extra.Success)
+                yield return new(number,file.Text.AsSpan(0,extra.Index).Count('\n')+1,"personal-or-secret","block")
+                    { Shape="indirect-assignment", Category="credential-assignment" };
+        }
         if (file.Path.EndsWith(".json",StringComparison.OrdinalIgnoreCase) && file.Text.Contains('\\'))
         {
             List<(string Text,int Line)>? decoded=null;
@@ -245,6 +304,12 @@ public static class Scanner
         {
             if (node is not (LiteralExpressionSyntax or BinaryExpressionSyntax or InterpolatedStringExpressionSyntax)) continue;
             int line = node.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+            if (HasSensitiveTarget(node) && (node is InterpolatedStringExpressionSyntax ||
+                node is LiteralExpressionSyntax literal && !literal.IsKind(SyntaxKind.DefaultLiteralExpression) &&
+                    !literal.IsKind(SyntaxKind.NullLiteralExpression) && literal.Token.Text!="\"\"" ||
+                node.IsKind(SyntaxKind.AddExpression)))
+                yield return new(number,line,"personal-or-secret","block")
+                    { Shape="sensitive-target", Category="credential-assignment" };
             if (model.GetConstantValue(node).Value is string value)
             {
                 foreach (var f in Inspect(value,line)) yield return f;

@@ -10,6 +10,7 @@ public record Ledger(int Version, string Source, string Commit, string RulesHash
 {
     public const int CurrentVersion = 2;
     public SolutionProof? Solution { get; init; }
+    public LocalSnapshot? Snapshot { get; init; }
     public string? ExcludedDigest { get; init; }
 
     // Bind protected state to this checkout and this specific output, not just the Windows account.
@@ -62,7 +63,7 @@ public record Ledger(int Version, string Source, string Commit, string RulesHash
         var data = ProtectedData.Unprotect(File.ReadAllBytes(FileName(state,output)),
             Context(source,output), DataProtectionScope.CurrentUser);
         var ledger = JsonSerializer.Deserialize<Ledger>(data)!;
-        if (ledger.Version != CurrentVersion || ledger.Source != source)
+        if ((ledger.Version != CurrentVersion && ledger.Version != 3) || ledger.Source != source || (ledger.Version==3)!=(ledger.Snapshot!=null))
             throw new InvalidDataException();
         return ledger;
     }

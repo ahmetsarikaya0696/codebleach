@@ -4,7 +4,7 @@
 
 > **Local .NET 10 pilot** · [Windows setup, commands and validation status (TR)](documents/PILOT-TR.md). Pending Windows and internal pilot approval.
 
-**Industrial-grade multi-language code obfuscator for sharing code with AI assistants**
+**For a USB round trip on Windows**, follow the Pilot.22 section of the [SLNX guide](documents/SLNX-TR.md). Use both `--snapshot` and `--state` on the first export. Keep the original, settings, protected state and restored review private. Only the inspected anonymized copy travels. Treat all returned code as untrusted.
 
 <!-- AUTO-INDEX-SECTION -->
 <!--
@@ -136,7 +136,7 @@ codebleach sanitize ./examples --output ./examples-public
 - **🎯 Selective Scope Filtering** - `--scope` flag to obfuscate only specific code domains (e.g., `database`, `mainframe`) while leaving other code intact
 - **🎨 Custom Rules** - Add project-specific patterns via JSON (no recompilation)
 - **🌍 Global Configuration** - Define rules once, apply to all projects automatically
-- **🔄 Perfect Round-Trip** - Sanitize/Obfuscate -> AI Edit -> Restore with zero data loss
+- **Reviewed round trip** - Supported edits can be restored into a separate review folder. Protected lines and conflicting changes require local review.
 - **✅ Build Verification** - `--verify` flag runs your project's build after obfuscation to catch breakage
 - **📋 Complete Audit Trail** - Manifest and cross-reference files track all changes
 - **👀 Dry-Run Mode** - Preview changes before committing

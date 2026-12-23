@@ -1,18 +1,24 @@
 using System.Text;
 using System.Text.Json;
+using CodeBleach.Solutions;
 using static CodeBleach.Pilot.ProcessRunner;
 
 namespace CodeBleach.Pilot;
 
-public record Change(string Kind,string Path,byte[]? Content);
+public record Change(string Kind,string Path,byte[]? Content)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ExpectedHash { get; init; }
+}
 public static class Import
 {
     static byte[] Baseline(Ledger book, Stamp stamp)
     {
-        byte[] bytes = Bytes(book.Source,"git","cat-file","blob",book.Commit+":"+stamp.Path);
+        byte[] bytes = book.Snapshot!=null ? book.Snapshot.Originals[stamp.Path] :
+            Bytes(book.Source,"git","cat-file","blob",book.Commit+":"+stamp.Path);
         if (Ledger.Hash(bytes) != stamp.OriginalHash && stamp.Eol == "CRLF")
             bytes = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(bytes).ReplaceLineEndings("\r\n"));
-        if (Ledger.Hash(bytes) != stamp.OriginalHash) throw new InvalidDataException();
+        if (Ledger.Hash(bytes) != stamp.OriginalHash) throw Inventory.Failure("BASELINE_HASH_MISMATCH",stamp.Path);
         return bytes;
     }
 
@@ -30,6 +36,9 @@ public static class Import
     }
 
     public static List<Change> Plan(Ledger book, Rules rules, string output, string state, CancellationToken ct)
+        => Plan(book,rules,output,state,ct,null);
+
+    static List<Change> Plan(Ledger book,Rules rules,string output,string state,CancellationToken ct,List<Item>? incoming)
     {
         Inventory.Separate(book.Source,output,state);
         var files = StandIns.Read(output,book,ct);
@@ -51,34 +60,50 @@ public static class Import
             if (book.Solution!=null && file.Decision=="excluded" &&
                 Path.GetFileName(file.Path).ToLowerInvariant() is "bin" or "obj" or ".vs" or ".git" &&
                 Directory.Exists(Path.Combine(output,file.Path))) continue;
-            if (file.Decision != "text") throw new InvalidDataException();
+            if (file.Decision != "text") throw Inventory.Failure("IMPORT_UNSUPPORTED_ENTRY",file.Path);
             string path = map.Decode(file.Path);
-            Inventory.CheckImportPath(path);
+            try { Inventory.CheckImportPath(path); }
+            catch (InvalidDataException) { throw Inventory.Failure("IMPORT_FORBIDDEN_PATH",path); }
             var local = Inventory.Resolve(book.Source,path);
-            if (!paths.Add(path)) throw new InvalidDataException();
+            if (!paths.Add(path)) throw Inventory.Failure("IMPORT_DUPLICATE_PATH",path);
             bool known = stamps.Remove(file.Path,out var stamp);
             if (known && stamp!.ExportHash == Ledger.Hash(file.Bytes)) continue;
             if (Scanner.Scan(file,0,[..rules.Names,..rules.Targets.Keys]).Any(f => f.Severity=="block"))
-                throw new InvalidDataException();
+                throw Inventory.Failure("IMPORT_BLOCKED_CONTENT",file.Path);
+            incoming?.Add(file);
             byte[]? before = known ? Baseline(book,stamp!) : null;
-            var decoded = file with { Path=path,Text=map.Decode(file.Text) };
-            if (rules.Targets.Any(t => file.Text.Contains(t.Value) || file.Path.Contains(t.Value) ||
-                before != null && (Encoding.UTF8.GetString(before).Contains(t.Key) || path.Contains(t.Key))))
+            bool protectedEdit=known && book.Snapshot?.Redacted.ContainsKey(path)==true;
+            var decoded = file with { Path=path,Text=map.Decode(file.Text,protectedEdit ? rules.Targets : null) };
+            if (rules.Targets.Any(t => file.Path.Contains(t.Value) || path.Contains(t.Key) ||
+                !protectedEdit && (file.Text.Contains(t.Value) ||
+                before != null && Encoding.UTF8.GetString(before).Contains(t.Key))))
                 throw new InvalidDataException();
             byte[] after = decoded.Bytes;
+            if (known && book.Snapshot?.Redacted.TryGetValue(path,out var sanitized)==true)
+            {
+                // Reinsert redacted values only through a non-overlapping merge. Editing
+                // a line containing a removed value is rejected, including moving it.
+                after=SnapshotMerge.Merge(before!,sanitized,after,path,true);
+                if (rules.Targets.Values.Any(value=>Encoding.UTF8.GetString(after).Contains(value)))
+                    throw Inventory.Failure("NEW_SYNTHETIC_TARGET",path);
+            }
+            string? expectedHash=null;
             if (File.Exists(local))
             {
-                var current = File.ReadAllBytes(local);
+                var current = book.Snapshot!=null ? LocalSnapshot.ReadBounded(local) : File.ReadAllBytes(local);
+                expectedHash=Ledger.Hash(current);
                 if (current.SequenceEqual(after)) continue;
-                if (!known) throw new InvalidDataException();
-                if (!current.SequenceEqual(before!)) after = Merge(state,current,before!,after);
+                if (!known) throw Inventory.Failure("IMPORT_NEW_PATH_EXISTS",path);
+                if (!current.SequenceEqual(before!)) after = book.Snapshot!=null ? SnapshotMerge.Merge(current,before!,after,path) : Merge(state,current,before!,after);
                 if (current.SequenceEqual(after)) continue;
             }
-            else if (known) throw new InvalidDataException();
-            changes.Add(new(known ? "edit" : "add",path,after));
+            else if (known) throw Inventory.Failure("IMPORT_ORIGINAL_MISSING",path);
+            changes.Add(new Change(known ? "edit" : "add",path,after) { ExpectedHash=book.Snapshot!=null ? expectedHash : null });
         }
         foreach (var missing in stamps.Values)
         {
+            if (book.Snapshot?.Redacted.ContainsKey(missing.Path)==true)
+                throw Inventory.Failure("REDACTED_FILE_MISSING",missing.Path);
             var local = Inventory.Resolve(book.Source,missing.Path);
             if (paths.Contains(missing.Path) || rules.Targets.Keys.Any(k => missing.Path.Contains(k) ||
                 Encoding.UTF8.GetString(Baseline(book,missing)).Contains(k))) throw new InvalidDataException();
@@ -86,7 +111,7 @@ public static class Import
             if (Ledger.Hash(File.ReadAllBytes(local)) != missing.OriginalHash) throw new InvalidDataException();
             var matches = changes.Where(c => c.Kind=="add" && Ledger.Hash(c.Content!)==missing.OriginalHash).ToList();
             if (matches.Count>1) throw new InvalidDataException();
-            changes.Add(new(matches.Count==1 ? "rename-from" : "delete",missing.Path,null));
+            changes.Add(new Change(matches.Count==1 ? "rename-from" : "delete",missing.Path,null) { ExpectedHash=book.Snapshot!=null ? missing.OriginalHash : null });
         }
         return changes;
     }
@@ -130,14 +155,29 @@ public static class Import
         return Review(Ledger.Load(state,output,source,rules),rules,state,output,args[5..],ct);
     }
 
-    public static int Review(Ledger book,Rules rules,string state,string output,string[] options,CancellationToken ct)
+    internal static string ApprovalDigest(Ledger book,string head,List<Change> changes)
+    {
+        // Preserve the legacy git digest. Snapshot approval is specific to one
+        // source, one export and the exact planned operations, including deletions.
+        if (book.Snapshot==null)
+            return Ledger.Hash(JsonSerializer.SerializeToUtf8Bytes(new {head,changes}));
+        var operations=changes.Select(c=>new { c.Kind,c.Path,c.ExpectedHash,
+            contentHash=c.Content==null ? null : Ledger.Hash(c.Content) });
+        var session=book.Solution!.Generated.GetValueOrDefault(SolutionProof.SessionFile);
+        return Ledger.Hash(JsonSerializer.SerializeToUtf8Bytes(new { book.Source,book.RulesHash,session,operations }));
+    }
+
+    public static int Review(Ledger book,Rules rules,string state,string output,string[] options,CancellationToken ct,bool diagnostics=false)
     {
         if (options is not (["--dry-run"] or ["--approve",_,_] or ["--approve",_,_,"--allow-delete"])) return 2;
         var source=book.Source;
-        var head=CleanHead(source);
-        Git(source,"merge-base","--is-ancestor",book.Commit,head);
-        var changes=Plan(book,rules,output,state,ct);
-        var digest=Ledger.Hash(JsonSerializer.SerializeToUtf8Bytes(new {head,changes}));
+        var head=book.Snapshot==null ? CleanHead(source) : book.Commit;
+        if (book.Snapshot==null) Git(source,"merge-base","--is-ancestor",book.Commit,head);
+        List<Item>? incoming=book.Snapshot==null ? null : [];
+        var changes=Plan(book,rules,output,state,ct,incoming);
+        if (incoming is { Count: >0 })
+            SolutionAudit.CheckReturned(source,state,output,incoming,ct);
+        var digest=ApprovalDigest(book,head,changes);
         int index=0;
         foreach (var c in changes)
         {
@@ -148,13 +188,22 @@ public static class Import
                 _ => "source"
             };
             Console.WriteLine($"F{++index:D5} {c.Kind} {category}");
+            if (diagnostics) Console.Error.WriteLine($"Review path (local only): {JsonSerializer.Serialize(c.Path)}");
         }
         Console.WriteLine(digest);
-        if (options[0]=="--dry-run" || changes.Count==0) return 0;
-        if (digest!=options[1] || changes.Any(c => c.Content==null) && options.Length!=4) return 1;
+        if (options[0]=="--dry-run") return 0;
+        if (digest!=options[1]) { Console.Error.WriteLine("STALE_APPROVAL"); return 1; }
+        if (changes.Count==0) { Console.Error.WriteLine("NO_CHANGES_TO_APPLY"); return 1; }
+        if (changes.Any(c => c.Content==null) && options.Length!=4)
+        { Console.Error.WriteLine("DELETE_APPROVAL_REQUIRED"); return 1; }
         string review=Inventory.Root(options[2]);
         Inventory.Separate(source,state,output,review);
-        Apply(source,head,review,changes,ct);
+        if (book.Snapshot!=null)
+        {
+            LocalSnapshot.Apply(source,review,changes,ct);
+            Console.WriteLine("Private restored review directory created.");
+        }
+        else Apply(source,head,review,changes,ct);
         return 0;
     }
 }

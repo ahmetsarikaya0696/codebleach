@@ -9,6 +9,11 @@ internal static class SourceExclusions
     {
         var path="/"+relative.ToLowerInvariant();
         var extension=Path.GetExtension(path);
+        var name=Path.GetFileNameWithoutExtension(path);
+        if (extension==".log" || extension is ".txt" or ".json" or ".jsonl" or ".xml" or ".csv" &&
+            (path.Split('/').Any(segment=>segment is "log" or "logs") ||
+             name=="log" || name.EndsWith("_log",StringComparison.Ordinal)))
+            return "APPLICATION_LOG";
         if (extension is ".woff" or ".woff2" or ".ttf" or ".otf" or ".eot" or ".ttc")
             return "FONT";
         if (extension is ".pfx" or ".pem" or ".p12" or ".crt" or ".cer" or ".key" or ".p7b" or ".der" or ".csr" ||

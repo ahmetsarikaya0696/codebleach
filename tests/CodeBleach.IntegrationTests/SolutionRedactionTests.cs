@@ -22,7 +22,7 @@ public partial class PilotTests
         File.WriteAllText(Path.Combine(Source,"view.razor"),"<p>person@example.test 12345678901</p>");
         File.WriteAllText(Path.Combine(Source,"cfg.json"),"""{"Password":"PrivateExample"}""");
         Assert.Equal(2,SolutionExport.Run([slnx,"--redact-source","-o",Output]));
-        Assert.Equal(2,SolutionExport.Run([slnx,"--skip-local-nuget","--state",State,"--redact-source","-o",Output]));
+        Assert.Equal(1,SolutionExport.Run([slnx,"--skip-local-nuget","--state",State,"--redact-source","-o",Output]));
         Assert.Equal(1,SolutionExport.Run([slnx,"--skip-local-nuget","-o",Output]));
         string[] args=[slnx,"--skip-local-nuget","--auto-exclude","--redact-source","-o",Output];
         Assert.Equal(0,SolutionExport.Run(args));

@@ -31,9 +31,9 @@ public sealed class Mask
         return result;
     }
 
-    public string Decode(string text)
+    public string Decode(string text, IReadOnlyDictionary<string,string>? keepTargets=null)
     {
-        string plain = output.Replace(text, m => reverse[m.Value]);
+        string plain = output.Replace(text, m => keepTargets?.ContainsKey(reverse[m.Value])==true ? m.Value : reverse[m.Value]);
         if (plain.Contains("CbAlias",StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException();
         return plain;
     }

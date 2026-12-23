@@ -15,7 +15,7 @@ public partial class PilotTests
         File.WriteAllText(Path.Combine(Source,"View.cshtml"),"<p>example.test</p>");
         string[] args=[slnx,"--skip-local-nuget","-o",Output];
         Assert.Equal(2,SolutionExport.Run([..args,"--stub-blocked"]));
-        Assert.Equal(2,SolutionExport.Run([..args,"--redact-source","--stub-blocked","--state",State]));
+        Assert.Equal(1,SolutionExport.Run([..args,"--redact-source","--stub-blocked","--state",State]));
         Assert.Equal(1,SolutionExport.Run([..args,"--redact-source"]));
         Assert.False(Directory.Exists(Output));
         Assert.Equal(0,SolutionExport.Run([..args,"--redact-source","--stub-blocked"]));

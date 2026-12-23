@@ -21,7 +21,7 @@ pwsh -NoProfile -File tests/Invoke-PilotAcceptance.ps1 -Mode Verify
 if ($LASTEXITCODE) { throw 'Windows kabulü tamamlanamadı' }
 ```
 
-Betik yerel kaynaktan yeni bir araç kurulumu yapar. [Kurulu paket testi](../tests/CodeBleach.IntegrationTests/PilotWindowsTests.cs) iki çıktı üretir, bozuk DPAPI kaydını reddeder, yedeği geri yükler, bir metodu değiştirir ve iki dosya ekler. Değişikliklerin yalnızca inceleme dalında olduğunu doğrular. Atlanan veya eksik zorunlu test kabul sayılmaz. Geçici çalışma dizininde pilot.trx ve başarılı koşuda evidence.json saklanır. Bu klasörü paylaşma.
+Betik yerel kaynaktan yeni bir araç kurulumu yapar. Windows üzerinde ayrıca [Git gerektirmeyen USB provasını](../tests/Prova.ps1) kurulu araçla çalıştırır. [Kurulu paket testi](../tests/CodeBleach.IntegrationTests/PilotWindowsTests.cs) iki çıktı üretir, bozuk DPAPI kaydını reddeder, yedeği geri yükler, bir metodu değiştirir ve iki dosya ekler. Değişikliklerin yalnızca inceleme dalında olduğunu doğrular. Atlanan veya eksik zorunlu test kabul sayılmaz. Geçici çalışma dizininde pilot.trx ve başarılı koşuda evidence.json saklanır. Bu klasörü paylaşma.
 
 Rehearse modu Linux üzerinde geliştirme provası içindir. Windows kabulü veya dış paylaşım yetkisi vermez. Ana makinedeki kişisel kimlik bilgilerini, aktif ağ bağlantısını veya müşteri kodunu bu doğrulamaya dahil etme.
 
@@ -62,7 +62,7 @@ codebleach import SOURCE RULES STATE OUTPUT --approve DIGEST REVIEW
 ## Kanıt ve açık sınırlar
 
 - Fork'ta 4a631c3 tabanında Linux x64 SDK 10.0.100, Gitleaks 8.24.3 ve Chromium 140 kullanıldı. Sentetik 14 dosya geri dönüşte bayt düzeyinde eşleşti. Özgün, maskeli ve geri çevrilmiş kopyalar ayrı dizinlerde yerel önbellekten derlendi. Üç test ve altı DOM kontrolü geçti. WASM görevleri süreç içinde çalıştı. Tarayıcı yalnızca loopback kullandı. İşletim sistemi seviyesinde ağ yalıtımı sınanmadı.
-- İlk T08 yerel Debug paketi 2.5.0-pilot.2 kuruldu. Güncel kabul betiği 2.5.0-pilot.19 Release paketini kullanır. Linux üzerinde DPAPI gerektiren dışa aktarma çıktı oluşturmadan durdu. Windows kurulumu, gerçek kurum içi özellik, kullanıcı onayı ve dış paylaşım izni doğrulanmadı.
+- İlk T08 yerel Debug paketi 2.5.0-pilot.2 kuruldu. Güncel kabul betiği 2.5.0-pilot.22 Release paketini kullanır. Linux üzerinde DPAPI gerektiren dışa aktarma çıktı oluşturmadan durdu. Windows kurulumu, gerçek kurum içi özellik, kullanıcı onayı ve dış paylaşım izni doğrulanmadı.
 - UTF-8 dışındaki metinler engellenir. Dönüşüm kuralları metin tabanlıdır. Roslyn sabit incelemesi tek dosya kapsamındadır. İsim çakışmaları, eksik sözlük, kişisel veri ve dinamik servis hedefleri için insan incelemesi gerekir. Kök .git dizini dışındaki hariç dosya ve klasörler toplu özetle denetlenir. Git durumu ve HEAD ayrıca karşılaştırılır. Eş zamanlı dosya sistemi değişikliklerine karşı sabit, güvenilir bir çalışma kopyası kullan.
 
 ## Özel kaynaklar ve yerel karşılıklar

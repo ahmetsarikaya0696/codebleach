@@ -7,7 +7,7 @@ namespace CodeBleach.Solutions;
 
 public static class SolutionExport
 {
-    const string Usage="codebleach <solution.slnx> [-o <new-directory>] [--rules <json>] [--root <source-root>] [--feed <local-directory> | --skip-local-nuget] [--gitleaks <executable>] [--state <private-directory>] [--diagnostics] [--auto-exclude] [--redact-source] [--stub-blocked] [--list-excluded] [--exclude <relative-path>]";
+    const string Usage="codebleach <solution.slnx> [-o <new-directory>] [--rules <json>] [--root <source-root>] [--feed <local-directory> | --skip-local-nuget] [--gitleaks <executable>] [--state <private-directory>] [--snapshot] [--diagnostics] [--auto-exclude] [--redact-source] [--stub-blocked] [--list-excluded] [--exclude <relative-path>]";
     static readonly HashSet<string> FrameworkNames=new(StringComparer.OrdinalIgnoreCase)
         {"System","Microsoft","App","Client","Web","Api","Server","Shared","Tests","Solution","Core","Common","Library","Test","Services","Domain","Data","Program","Application","Infrastructure","Blazor","Model","Models","Service","Project","Sample"};
 
@@ -19,9 +19,10 @@ public static class SolutionExport
         string? scanner=Environment.GetEnvironmentVariable("CODEBLEACH_GITLEAKS");
         var feeds=new List<string>();
         var exclude=new List<string>();
-        bool partialCopy=false,redact=false,listExcluded=false,autoExclude=false,diagnostics=false,skipLocalNuget=false;
+        bool snapshot=false,partialCopy=false,redact=false,listExcluded=false,autoExclude=false,diagnostics=false,skipLocalNuget=false;
         for (int i=1;i<args.Length;i++)
         {
+            if (args[i]=="--snapshot") { snapshot=true; continue; }
             if (args[i]=="--list-excluded") { listExcluded=true; continue; }
             if (args[i]=="--stub-blocked") { partialCopy=true; continue; }
             if (args[i]=="--redact-source") { redact=true; continue; }
@@ -50,15 +51,16 @@ public static class SolutionExport
             }
             i++;
         }
+        if (snapshot && state==null) { Console.Error.WriteLine("--snapshot requires --state."); return 2; }
         if (partialCopy && !redact)
         {
             Console.Error.WriteLine("--stub-blocked requires --redact-source and creates an incomplete review copy.");
             return 2;
         }
         if (listExcluded && !autoExclude) { Console.Error.WriteLine(Usage); return 2; }
-        if ((redact || autoExclude || exclude.Count>0) && (!skipLocalNuget || state!=null))
+        if ((redact || autoExclude || exclude.Count>0) && !skipLocalNuget)
         {
-            Console.Error.WriteLine("Exclusions and source redaction require --skip-local-nuget and cannot be combined with --state.");
+            Console.Error.WriteLine("Exclusions and source redaction require --skip-local-nuget.");
             return 2;
         }
         if (skipLocalNuget && feeds.Count!=0)
@@ -81,23 +83,16 @@ public static class SolutionExport
             string head="local-copy";
             if (state!=null)
             {
-                step="protected Windows session (clean Git root required)";
+                step=snapshot ? "protected Windows snapshot" : "protected Windows session (clean Git root required)";
                 if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
                 state=Inventory.Root(state);
                 Inventory.Separate(sourceRoot,state,destination);
-                head=ProcessRunner.CleanHead(sourceRoot);
+                head=snapshot ? "snapshot" : ProcessRunner.CleanHead(sourceRoot);
             }
-            if (string.IsNullOrWhiteSpace(scanner))
+            scanner=SolutionAudit.ResolveScanner(scanner,sourceRoot,destination);
+            if (scanner==null)
             {
-                scanner=(Environment.GetEnvironmentVariable("PATH")??"").Split(Path.PathSeparator)
-                    .Where(Path.IsPathFullyQualified)
-                    .Select(dir=>Path.GetFullPath(Path.Combine(dir,OperatingSystem.IsWindows()?"gitleaks.exe":"gitleaks")))
-                    .FirstOrDefault(path=>File.Exists(path) && !path.StartsWith(sourceRoot+Path.DirectorySeparatorChar,
-                        StringComparison.OrdinalIgnoreCase));
-            }
-            if (scanner==null || !Path.IsPathFullyQualified(scanner) || !File.Exists(scanner))
-            {
-                Console.Error.WriteLine("Set CODEBLEACH_GITLEAKS or pass --gitleaks with an absolute executable path.");
+                Console.Error.WriteLine("Set CODEBLEACH_GITLEAKS or pass --gitleaks with a trusted absolute path outside the project.");
                 return 2;
             }
             step="solution references";
@@ -213,8 +208,10 @@ public static class SolutionExport
                     ct.ThrowIfCancellationRequested();
                     var file=files[i];
                     if (file.Decision!="text" || stubs.ContainsKey(file.Path)) continue;
-                    var clean=SourceRedaction.Apply(file,ct);
+                    var clean=SourceRedaction.Apply(file,ct,snapshot);
                     if (clean==file.Text) continue;
+                    // Bind the pre-scrub bytes to the ledger. Preserve any earlier XML hash.
+                    if (state!=null) originals.TryAdd(file.Path,Ledger.Hash(file.Bytes));
                     files[i]=file with { Text=clean };
                     changedFiles++;
                     if (diagnostics) Console.Error.WriteLine($"Redacted (local only): {JsonSerializer.Serialize(file.Path)}");
@@ -317,6 +314,7 @@ public static class SolutionExport
                     }
                     File.WriteAllText(config,configuration.ToString());
                     hashes.Add("NuGet.Config",Ledger.Hash(File.ReadAllBytes(config)));
+                    if (snapshot) SolutionProof.WriteSessionMarker(stage,hashes);
                     var generated=state==null ? null : new Dictionary<string,string>(hashes,StringComparer.Ordinal);
                     // Use ledger-relative keys for every entry, including packages and generated settings.
                     foreach (var stamp in book.Files) hashes.Add(stamp.Mask,stamp.ExportHash);
@@ -343,11 +341,15 @@ public static class SolutionExport
                     if (state!=null)
                     {
                         step="protected solution record";
-                        var session=SolutionProof.Capture(book,rules,stage,state,originals,generated!,ct);
+                        var session=SolutionProof.Capture(book,rules,stage,state,originals,generated!,ct,snapshot);
+                        Console.WriteLine($"Protected source files: {session.Files.Count(f=>f.Synthetic)} locked. Use solution-import SOURCE STATE OUTPUT --list-locked locally.");
                         Directory.CreateDirectory(state);
+                        step="protected DPAPI write";
                         session.Save(state,destination);
                         saved=true;
+                        step="protected DPAPI readback";
                         var stored=Ledger.LoadSolution(state,destination,graph.Root);
+                        step="protected import proof";
                         if (Import.Plan(stored,stored.Solution!.Policy,stage,state,ct).Count!=0)
                             throw new InvalidDataException();
                     }

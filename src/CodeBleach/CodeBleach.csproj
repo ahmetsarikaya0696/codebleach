@@ -14,12 +14,12 @@
     
     <!-- NuGet Metadata -->
     <PackageId>CodeBleach</PackageId>
-        <Version>2.5.0</Version>
+    <Version>2.5.0-pilot.22</Version>
     <Authors>YOLOVibeCode</Authors>
-    <Description>Industrial-grade multi-language code obfuscator for sharing code with AI assistants. AST-aware obfuscation for C#, VB.NET, T-SQL, JavaScript, COBOL, JCL, VBScript/VBA, Oracle SQL/PL-SQL, and F#. Renames all identifiers, removes comments, obfuscates strings, and renames files so compromised LLM context reveals no organizational fingerprint. Supports selective --scope filtering to obfuscate only specific code domains (database, mainframe, dotnet, web) with cross-language delegation.</Description>
+    <Description>Local .NET 10 source anonymization and review tool. Windows snapshot mode supports protected, Git-independent review of returned edits. Inspect all exports before sharing. Stubbed solutions are incomplete.</Description>
     <PackageTags>cli;sanitization;security;ai;privacy;codebleach;obfuscation;ast;roslyn;llm</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
-    <RepositoryUrl>https://github.com/YOLOVibeCode/codebleach</RepositoryUrl>
+    <RepositoryUrl>https://github.com/ahmetsarikaya0696/codebleach</RepositoryUrl>
   </PropertyGroup>
 
   <ItemGroup>
