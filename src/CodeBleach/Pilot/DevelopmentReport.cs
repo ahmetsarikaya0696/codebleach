@@ -11,7 +11,12 @@ public sealed record ExportNotes(bool SkippedLocalNuget,int AutoExcluded,int Exp
     public Dictionary<string,LockDetail>? Details {get; init;}
 }
 
-public sealed record LockDetail(string Phase,string Shape,int? Line);
+public sealed record BlockSite(string Rule,string Shape,int? Line,string? SyntaxContext);
+public sealed record LockDetail(string Phase,string Shape,int? Line)
+{
+    public List<BlockSite> Findings {get;init;}=[];
+    public bool Truncated {get;set;}
+}
 
 internal static class DevelopmentReport
 {
@@ -31,8 +36,10 @@ internal static class DevelopmentReport
         var ext=Path.GetExtension(file.Path).ToLowerInvariant();
         if (ext==".csproj" && book.Version>=4)
             return ("package-reference-only","private-project-metadata");
+        if (book.Version>=6 && book.Snapshot.Expressions.ContainsKey(file.Path))
+            return ("protected-expressions","keep-expression-markers-unchanged");
         if (ext==".cs" && book.Version>=4 &&
-            ProtectedValues.TryMerge(book.Snapshot.Originals[file.Path],masked,masked,out _,book.Version==Ledger.SnapshotVersion))
+            ProtectedValues.TryMerge(book.Snapshot.Originals[file.Path],masked,masked,out _,book.Version>=5))
             return ("protected-values","independent-literals-only-on-protected-lines");
         return ("protected-lines","keep-masked-lines-unchanged");
     }

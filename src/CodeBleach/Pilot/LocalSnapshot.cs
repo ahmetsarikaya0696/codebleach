@@ -6,6 +6,8 @@ namespace CodeBleach.Pilot;
 // This record is serialized exclusively into the DPAPI envelope, never into the export.
 public sealed record LocalSnapshot(Dictionary<string,byte[]> Originals, Dictionary<string,byte[]> Redacted)
 {
+    public Dictionary<string,ExpressionSlot[]> Expressions {get;init;}=new(StringComparer.Ordinal);
+
     public static byte[] ReadBounded(string path)
     {
         using var stream=File.OpenRead(path);

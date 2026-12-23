@@ -150,6 +150,7 @@ public static class SolutionExport
             // Never propagate deployment settings or local launch profiles by default.
             // An explicit per-file stub can preserve a reviewed application contract.
             var originals=new Dictionary<string,string>();
+            var expressions=new Dictionary<string,ExpressionSlot[]>();
             var stubs=new Dictionary<string,string>(input.Stubs ?? new(),StringComparer.Ordinal);
             int replaced=0;
             foreach (var file in files.Where(i=>i.Decision=="text"))
@@ -204,7 +205,7 @@ public static class SolutionExport
                     ct.ThrowIfCancellationRequested();
                     var file=files[i];
                     if (file.Decision!="text" || stubs.ContainsKey(file.Path)) continue;
-                    var clean=SourceRedaction.Apply(file,ct,snapshot,symbols);
+                    var clean=SourceRedaction.Apply(file,ct,snapshot,symbols,snapshot ? expressions : null);
                     if (clean==file.Text) continue;
                     // Bind the pre-scrub bytes to the ledger. Preserve any earlier XML hash.
                     if (state!=null) originals.TryAdd(file.Path,Ledger.Hash(file.Bytes));
@@ -246,8 +247,15 @@ public static class SolutionExport
             var omitted=new SortedDictionary<string,int>(StringComparer.Ordinal);
             var omittedPaths=new Dictionary<string,string>(StringComparer.Ordinal);
             var omittedDetails=new Dictionary<string,LockDetail>(StringComparer.Ordinal);
-            void Detail(string path,Finding finding,string phase) =>
-                omittedDetails[path]=new(phase,finding.Shape ?? "unclassified",finding.Line>0 ? finding.Line : null);
+            void Detail(string path,Finding finding,string phase)
+            {
+                string shape=finding.Shape ?? "unclassified";
+                int? line=finding.Line>0 ? finding.Line : null;
+                if (!omittedDetails.TryGetValue(path,out var detail))
+                    omittedDetails[path]=detail=new(phase,shape,line);
+                if (detail.Findings.Count>=256) { detail.Truncated=true; return; }
+                detail.Findings.Add(new(finding.Category ?? finding.Rule,shape,line,finding.SyntaxContext));
+            }
             int trimmed=0;
             void Omit(string reason,string path)
             {
@@ -345,6 +353,15 @@ public static class SolutionExport
                     {
                         step="protected solution record";
                         var session=SolutionProof.Capture(book,rules,stage,state,originals,generated!,ct,snapshot);
+                        if (session.Snapshot is {} snapshotData)
+                            foreach (var (path,slots) in expressions)
+                                if (snapshotData.Redacted.TryGetValue(path,out var baseline))
+                                {
+                                    var original=snapshotData.Originals[path];
+                                    if (!ExpressionIsolation.Restore(original,baseline,baseline,slots,path).SequenceEqual(original))
+                                        throw Inventory.Failure("EXPRESSION_ROUNDTRIP_FAILED",path);
+                                    snapshotData.Expressions.Add(path,slots);
+                                }
                         var notes=new ExportNotes(skipLocalNuget,counts.Values.Sum(),exclude.Count,omittedPaths) {Details=omittedDetails};
                         session=session with { Solution=session.Solution! with { Notes=notes } };
                         Console.WriteLine($"Protected source files: {session.Files.Count(f=>f.Synthetic)} locked. Use solution-import SOURCE STATE OUTPUT --list-locked locally.");

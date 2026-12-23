@@ -37,7 +37,7 @@ internal static class ProtectedValues
         return true;
     }
 
-    internal static bool TryMerge(byte[] original,byte[] masked,byte[] incoming,out byte[] restored,bool allowExistingMarkers=true)
+    internal static bool TryMerge(byte[] original,byte[] masked,byte[] incoming,out byte[] restored,bool allowExistingMarkers=true,bool sealedExpressions=false)
     {
         restored=[];
         if (!TryTokens(original,out var plain) || !TryTokens(masked,out var clean) ||
@@ -63,7 +63,7 @@ internal static class ProtectedValues
                 continue;
             }
             if (b.Text!=c.Text || !b.IsKind(SyntaxKind.StringLiteralToken) ||
-                b.Text is not ("\"\"" or "\"https://redacted.invalid/\"")) return false;
+                b.Text is not ("\"\"" or "\"https://redacted.invalid/\"" or "\"./REDACTED_PATH\"" or "\":0\"" or "\"[::]\"" or "\"redacted.invalid\"")) return false;
             markers.Add(b.ValueText);
             replacements.Add(new(c.Span,a.Text));
         }
@@ -79,7 +79,7 @@ internal static class ProtectedValues
                     return false;
         }
         // Extra or missing copies could make identical masked values ambiguous.
-        if (replacements.Count==0 || !allowExistingMarkers && (clean.Count(t=>t.IsKind(SyntaxKind.StringLiteralToken) &&
+        if (replacements.Count==0 && !sealedExpressions || !allowExistingMarkers && (clean.Count(t=>t.IsKind(SyntaxKind.StringLiteralToken) &&
                 markers.Contains(t.ValueText))!=replacements.Count ||
             edited.Count(t=>t.IsKind(SyntaxKind.StringLiteralToken) && markers.Contains(t.ValueText))!=replacements.Count))
             return false;

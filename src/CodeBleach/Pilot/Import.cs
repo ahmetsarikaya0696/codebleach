@@ -85,7 +85,9 @@ public static class Import
             {
                 // A scrubbed project must pass its XML policy. No line-based fallback.
                 after=protectedProject ? ProjectEdits.Restore(before!,sanitized,after,path)
-                    : SnapshotMerge.Merge(before!,sanitized,after,path,true,book.Version>=4,book.Version==Ledger.SnapshotVersion);
+                    : book.Version>=6 && book.Snapshot.Expressions.TryGetValue(path,out var slots)
+                        ? ExpressionIsolation.Restore(before!,sanitized,after,slots,path)
+                        : SnapshotMerge.Merge(before!,sanitized,after,path,true,book.Version>=4,book.Version>=5);
                 if (rules.Targets.Values.Any(value=>Encoding.UTF8.GetString(after).Contains(value)))
                     throw Inventory.Failure("NEW_SYNTHETIC_TARGET",path);
             }
