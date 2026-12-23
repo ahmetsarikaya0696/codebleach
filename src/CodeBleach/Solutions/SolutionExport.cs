@@ -179,12 +179,7 @@ public static class SolutionExport
                 if (file.Decision!="text" || !Regex.IsMatch(file.Path,@"\.(csproj|props|targets)$",RegexOptions.IgnoreCase)) continue;
                 using var stream=new MemoryStream(file.Bytes);
                 var document=SolutionGraph.Xml(stream);
-                var settings=document.Descendants().Where(e=>e.Parent?.Name.LocalName=="PropertyGroup" &&
-                    e.Name.LocalName is "Authors" or "Company" or "Copyright" or "RepositoryUrl" or
-                    "PackageProjectUrl" or "RepositoryCommit" or "RepositoryBranch" or "PackageReleaseNotes" or
-                    "UserSecretsId" or "Product" or "Description" or "PackageTags" or "PackageIconUrl" or
-                    "PackageOutputPath" or "RestoreSources" or
-                    "RestoreAdditionalProjectSources" or "RestorePackagesPath" or "RestoreConfigFile" or "RestoreFallbackFolders").ToArray();
+                var settings=document.Descendants().Where(ProjectEdits.IsPrivateMetadata).ToArray();
                 bool changed=false;
                 foreach (var reference in document.Descendants().Where(e=>e.Name.LocalName is "PackageReference" or "PackageVersion"))
                 {

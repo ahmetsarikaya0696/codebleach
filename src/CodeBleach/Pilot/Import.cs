@@ -73,6 +73,7 @@ public static class Import
             incoming?.Add(file);
             byte[]? before = known ? Baseline(book,stamp!) : null;
             bool protectedEdit=known && book.Snapshot?.Redacted.ContainsKey(path)==true;
+            bool protectedProject=protectedEdit && path.EndsWith(".csproj",StringComparison.OrdinalIgnoreCase);
             var decoded = file with { Path=path,Text=map.Decode(file.Text,protectedEdit ? rules.Targets : null) };
             if (rules.Targets.Any(t => file.Path.Contains(t.Value) || path.Contains(t.Key) ||
                 !protectedEdit && (file.Text.Contains(t.Value) ||
@@ -81,9 +82,9 @@ public static class Import
             byte[] after = decoded.Bytes;
             if (known && book.Snapshot?.Redacted.TryGetValue(path,out var sanitized)==true)
             {
-                // Reinsert redacted values only through a non-overlapping merge. Editing
-                // a line containing a removed value is rejected, including moving it.
-                after=SnapshotMerge.Merge(before!,sanitized,after,path,true);
+                // A scrubbed project must pass its XML policy. No line-based fallback.
+                after=protectedProject ? ProjectEdits.Restore(before!,sanitized,after,path)
+                    : SnapshotMerge.Merge(before!,sanitized,after,path,true);
                 if (rules.Targets.Values.Any(value=>Encoding.UTF8.GetString(after).Contains(value)))
                     throw Inventory.Failure("NEW_SYNTHETIC_TARGET",path);
             }
@@ -94,6 +95,8 @@ public static class Import
                 expectedHash=Ledger.Hash(current);
                 if (current.SequenceEqual(after)) continue;
                 if (!known) throw Inventory.Failure("IMPORT_NEW_PATH_EXISTS",path);
+                if (protectedProject && !current.SequenceEqual(before!))
+                    throw Inventory.Failure("PROJECT_LOCAL_CONFLICT",path);
                 if (!current.SequenceEqual(before!)) after = book.Snapshot!=null ? SnapshotMerge.Merge(current,before!,after,path) : Merge(state,current,before!,after);
                 if (current.SequenceEqual(after)) continue;
             }
