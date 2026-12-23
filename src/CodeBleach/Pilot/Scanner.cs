@@ -192,6 +192,22 @@ public static class Scanner
             var addressText = Regex.Replace(addressInput, @"(?<=\w)\.App(?=\.csproj\b)", "_App");
             if (sourceLine)
             {
+                // Roslyn distinguishes a framework type/member qualifier from a
+                // hostname in a string, comment, or interpolated text. Keep all other
+                // literal and decoded-value checks unchanged.
+                if (extension==".cs" && text==raw && addressInput==raw && addressText==raw)
+                {
+                    addressText=Regex.Replace(addressText,@"\bSystem\.(?:Net|IO)\b",m=>
+                    {
+                        var token=syntax.Value.GetRoot().FindToken(offset+m.Index);
+                        if (token.SpanStart!=offset+m.Index || token.ValueText!="System")
+                            return m.Value;
+                        return token.Parent?.AncestorsAndSelf().Any(n=>
+                            n is QualifiedNameSyntax or MemberAccessExpressionSyntax &&
+                            n.SpanStart==offset+m.Index && n.Span.End>=offset+m.Index+m.Length)==true
+                            ? "Framework" : m.Value;
+                    });
+                }
                 switch (Path.GetExtension(file.Path).ToLowerInvariant())
                 {
                     case ".cs": case ".razor": case ".cshtml":

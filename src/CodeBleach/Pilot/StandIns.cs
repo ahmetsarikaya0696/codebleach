@@ -41,9 +41,9 @@ internal static class StandIns
                 if (!actual.SequenceEqual(expected)) throw new InvalidDataException();
                 files[i] = config ? new Item(file.Path,"text",OfflineConfig) : file with { Decision = "image" };
             }
-            if (Ledger.Hash(files[i].Bytes) != stamp.ExportHash) throw new InvalidDataException();
+            if (Ledger.Hash(files[i].Bytes) != stamp.ExportHash) throw Inventory.Failure("LOCKED_FILE_CHANGED",stamp.Mask);
         }
-        if (locked.Count != 0) throw new InvalidDataException();
+        if (locked.Count != 0) throw Inventory.Failure("LOCKED_FILE_MISSING",locked.Keys.First());
         return files;
     }
 }

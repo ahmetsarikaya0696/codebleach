@@ -27,7 +27,7 @@ Bu modda --feed kullanmayın. Restore gerekmez. Araç NuGet.Config kaynakların�
 
 ## Windows üzerinde değişiklikleri geri alma
 
-Yeni bir dışa aktarmada --state kullanın. Daha önce tek yönlü üretilmiş kopyalar için sonradan eşleştirme yapılamaz. Bu seçenek temiz bir Git çalışma ağacı ve Windows kullanıcı hesabına bağlı DPAPI gerektirir. Windows kabulü henüz tamamlanmadı. İlk denemeyi sentetik bir repoda yapın.
+Yeni bir dışa aktarmada --state kullanın. Daha önce tek yönlü üretilmiş kopyalar için sonradan eşleştirme yapılamaz. Varsayılan Git modunda temiz bir çalışma ağacı gerekir. Pilot.21 ile --snapshot seçeneği Git gerektirmez. Her iki mod Windows kullanıcı hesabına bağlı DPAPI kullanır. Windows kabulü henüz tamamlanmadı. İlk denemeyi sentetik bir repoda yapın.
 
 Aşağıdaki örneği ZIP'in kurulduğu klasörde PowerShell ile çalıştırın. C:\Dev\Acme Git köküdür. Çıktı, kullanıcıya özel durum dizini ve yeni inceleme dizini birbirinin ve kaynak ağacının dışında olmalıdır. Üst klasörlerin var olduğundan emin olun.
 
@@ -118,7 +118,7 @@ C# taraması varsayılan iptal parametrelerini ve bazı çalışma zamanı atama
 
 `--redact-source` yalnızca --skip-local-nuget ile çalışır. Kaynakları değiştirmez. Çıktı kopyasında C# içinde tanınan hassas sabit dizeleri (bağlantı dizeleri dahil) boşaltır. JS, TS, Razor ve JSON içinde basit tırnaklı hassas atamaları REDACTED ile değiştirir. Desteklenen metinlerde eşleşen e-posta ve kişisel numaraları REDACTED_EMAIL veya 0 ile değiştirir. Stubs içeriği ayrıca değiştirilmez ve denetlenir.
 
-Bileşik ifadeler, bilinmeyen biçimler ve diğer eşleşmeler işlemi durdurabilir. Gitleaks ve kaynak denetimleri devam eder. İçeriği temizlenen dosyalar geri aktarımda kilitlidir. Sabitlerin değişmesi davranışı etkileyebilir. Kaynakla farkları yerelde kontrol edin. --diagnostics yerel dosya yollarını gösterir, paylaşmayın.
+Bileşik ifadeler, bilinmeyen biçimler ve diğer eşleşmeler işlemi durdurabilir. Gitleaks ve kaynak denetimleri devam eder. Git modunda içeriği temizlenen dosyalar geri aktarımda kilitlidir. Snapshot modunda desteklenen kaynak dosyalarının temizlenen satırları korunarak diğer satırlar düzenlenebilir. Sabitlerin değişmesi davranışı etkileyebilir. Kaynakla farkları yerelde kontrol edin. --diagnostics yerel dosya yollarını gösterir, paylaşmayın.
 
 ### Pilot 14
 
@@ -191,3 +191,34 @@ Yalnızca paylaşım izni varsa, içerikleri ve özel paket adlarını inceledik
     git -C $review diff
 
 Onay sırasında aynı değişiklikler ve kaynak HEAD yeniden denetlenir. Silme ve taşımalar ayrıca --allow-delete ister. İlk denemede bu seçeneği kullanmayın. Yeni dosyalar git diff çıktısında görünmeyebilir. Bunları tek tek inceleyin. İşlem asıl dalı değiştirmez. Geri çevrilmiş isimleri içeren inceleme ağacı gizlidir. Doğrulama ve testlerden sonra birleştirme kararı size aittir.
+
+## Pilot.21 · Git olmadan korumalı snapshot ve USB dönüşü
+
+Pilot.20'nin kaydı tüm düzenlenebilir dosyaların Git indeksinde bulunmasını gerektiriyordu. Git durumunun temiz olması bunu garanti etmez. Örneğin yok sayılan yerel bir .cs dosyası taramaya girerse eski kayıt reddedilir. Pilot.21 bu durumu sentetik testte yeniden üretir ve PROTECTED_SOURCE_NOT_TRACKED koduyla raporlar. Gerçek kullanıcı projesindeki tekil neden kaynak dosyaları incelenmeden kesinleşmemiştir.
+
+--snapshot ile kaynak Git deposu olmak zorunda değildir. Commit ve stash gerekmez. Kaynakta var olan düzenlenebilir dosyaların başlangıç baytları ve redaksiyon sonrası metinleri yalnızca şifreli DPAPI kaydında bulunur. Üretilen kopyada eşleme dosyası yoktur. Aynı Windows kullanıcısı ve aynı kaynak/çıktı yolu gerekir. Pilot.20'nin başarısız veya tek yönlü çıktıları yeni oturuma çevrilemez.
+
+    $cb = 'C:\Tools\CodeBleach21\tool\codebleach.exe'
+    $rules = 'C:\Tools\CodeBleach21\rules.json'
+    $solution = (Read-Host 'SLNX tam yolu').Trim('"')
+    $sourceRoot = Split-Path -Parent $solution
+    $state = Join-Path $env:LOCALAPPDATA 'CodeBleach\Sessions\Project10'
+    $output = 'C:\Anonim\Project10'
+    & $cb solution $solution --root $sourceRoot --rules $rules --skip-local-nuget --auto-exclude --redact-source --stub-blocked --snapshot --state $state -o $output
+    if ($LASTEXITCODE) { throw 'Dışa aktarma başarısız' }
+    & $cb solution-import $sourceRoot $state $output --dry-run --diagnostics
+    if ($LASTEXITCODE) { throw 'Önizleme başarısız' }
+    & $cb solution-import $sourceRoot $state $output --list-locked
+
+Solution kaynak kökünün altındaysa $sourceRoot değerini doğru bağımsız köke ayarlayın. C:\Anonim üst klasörü mevcut olmalıdır. Yalnızca paylaşım kontrolü ve izni tamamlanan Project10 dizinini USB'ye/ayrı private depoya taşıyın. DPAPI, rules.json, orijinal kaynak ve tanılama çıktıları ilk bilgisayarda kalır. GitHub'daki snapshot'ta korumalı dosyaların baytları ve satır sonları korunmalıdır. Başka bilgisayarda Git zorunlu değildir. Dışa aktarılan dosyaların eksiksiz geri geldiğini kontrol edin.
+
+Geliştirme tamamlandığında yerel Project10 kopyasının yedeğini alın, güncel anonim çıktıyı aynı yola yerleştirin. Önizleme son satırındaki özet güncel değişiklik planına bağlıdır.
+
+    & $cb solution-import $sourceRoot $state $output --dry-run --diagnostics
+    if ($LASTEXITCODE) { throw 'Önizleme başarısız' }
+    $digest = Read-Host 'Son önizleme özeti'
+    $review = 'C:\Anonim\Review10'
+    & $cb solution-import $sourceRoot $state $output --approve $digest $review --diagnostics
+    if ($LASTEXITCODE) { throw 'Geri dönüş başarısız' }
+
+Snapshot modu ayrı bir yerel inceleme klasörü oluşturur. Asıl kaynak değişmez. Orijinal kaynaktan güncel dosyaları kopyalar (Git metaverisi, bin, obj, .vs ve TFVC çalışma önbellekleri hariç), yalnızca onaylanan değişiklikleri uygular. İnceleme klasörü gerçek hassas içerik barındırır, paylaşmayın. Dosya silmeleri için ayrıca --allow-delete gerekir. Kaynakta ve dış kopyada aynı satır değişirse veya maskeleme uygulanan satır düzenlenirse işlem durur. Çakışma kodu ve --diagnostics ile yalnız yerel yol gösterilir. Birleştirme satır temellidir, aynı satırdaki bağımsız düzenlemeler de elle çözülür. Tam yer tutucular, ayar stubları ve kırpılmış proje dosyaları kilitlidir; değişiklikleri reddedilir. Tam kaynak bütünlüğü ve gizlilik elle incelenmelidir. Gerçek projede başarılı dış paylaşım veya derleme bu sürüm tarafından garanti edilmez.

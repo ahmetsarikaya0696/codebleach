@@ -42,7 +42,7 @@ internal static class SourceRedaction
         return Scanner.Sensitive.Matches(prefix).Any(m=>m.Groups["assignment"].Success && m.Index+m.Length==prefix.Length);
     }
 
-    static string CSharp(string text,CancellationToken ct)
+    static string CSharp(string text,CancellationToken ct,bool contextual=false)
     {
         var source=SourceText.From(text);
         var root=CSharpSyntaxTree.ParseText(source,cancellationToken:ct).GetRoot(ct);
@@ -51,7 +51,9 @@ internal static class SourceRedaction
         {
             ct.ThrowIfCancellationRequested();
             if (!literal.IsKind(SyntaxKind.StringLiteralExpression) || literal.ContainsDiagnostics) continue;
-            if (!Assignment(text,literal.SpanStart) && !Scanner.Sensitive.IsMatch(literal.Token.ValueText)) continue;
+            if (!Assignment(text,literal.SpanStart) && !Scanner.Sensitive.IsMatch(literal.Token.ValueText) &&
+                !(contextual && Scanner.Scan(new Item("literal.txt","text",literal.Token.ValueText),0,[])
+                    .Any(f=>f.Severity=="block"))) continue;
             // Do not remove the prefix of a compound value and leave a secret suffix.
             if (literal.Ancestors().Any(n=>n is BinaryExpressionSyntax or InterpolationSyntax)) continue;
             edits.Add(new(literal.Span,"\"\""));
@@ -88,7 +90,7 @@ internal static class SourceRedaction
         ^(?<key>[ \t]*\$(?:server|connectionString|password|token)[ \t]*=[ \t]*)(?<q>["'])(?:[^"'$\r\n`]*?)\k<q>(?=[ \t]*;?[ \t]*\r?$)
         """,RegexOptions.Multiline|RegexOptions.CultureInvariant|RegexOptions.IgnoreCase,TimeSpan.FromSeconds(1));
 
-    internal static string Apply(Item file,CancellationToken ct)
+    internal static string Apply(Item file,CancellationToken ct,bool contextual=false)
     {
         string text=file.Text;
         var ext=Path.GetExtension(file.Path).ToLowerInvariant();
@@ -97,6 +99,7 @@ internal static class SourceRedaction
         if (text.Contains("PRIVATE KEY",StringComparison.OrdinalIgnoreCase)) return text;
         if (ext!=".ps1" && text.Contains("://",StringComparison.Ordinal))
             text=ReviewEndpoints.Replace(text);
+        if (contextual && ext==".cs") return CSharp(text,ct,true);
         if (!Scanner.Sensitive.IsMatch(text)) return text;
         if (ext==".ps1") return PowerShellSetting.Replace(text,"# CodeBleach removed a local setting");
         if (ext==".cs") return CSharp(text,ct);

@@ -7,10 +7,12 @@ namespace CodeBleach.Pilot;
 public sealed record SolutionProof(Rules Policy, Dictionary<string,string> Generated)
 {
     public static Ledger Capture(Ledger book, Rules rules, string stage, string state,
-        IReadOnlyDictionary<string,string> originals, Dictionary<string,string> generated, CancellationToken ct)
+        IReadOnlyDictionary<string,string> originals, Dictionary<string,string> generated, CancellationToken ct, bool snapshot=false)
     {
-        if (CleanHead(book.Source)!=book.Commit) throw new InvalidDataException();
-        var tracked=Git(book.Source,"ls-files","-z").Split('\0').ToHashSet(StringComparer.Ordinal);
+        if (!snapshot && CleanHead(book.Source)!=book.Commit) throw new InvalidDataException();
+        var tracked=snapshot ? null : Git(book.Source,"ls-files","-z").Split('\0').ToHashSet(StringComparer.Ordinal);
+        var baselines=new Dictionary<string,byte[]>();
+        var redacted=new Dictionary<string,byte[]>();
         var stamps=new List<Stamp>();
         var map=new Mask(book.Map);
         foreach (var stamp in book.Files)
@@ -19,25 +21,45 @@ public sealed record SolutionProof(Rules Policy, Dictionary<string,string> Gener
             var path=Inventory.Resolve(book.Source,stamp.Path);
             var hash=originals.GetValueOrDefault(stamp.Path,stamp.OriginalHash);
             using var input=File.OpenRead(path);
-            if (Convert.ToHexString(SHA256.HashData(input))!=hash) throw new InvalidDataException();
+            if (Convert.ToHexString(SHA256.HashData(input))!=hash) throw Inventory.Failure("PROTECTED_SOURCE_CHANGED",stamp.Path);
             // Scrubbed MSBuild files and replacements cannot safely be reversed.
-            bool locked=stamp.Synthetic || hash!=stamp.OriginalHash;
-            if (!locked && (!tracked.Contains(stamp.Path) || map.Decode(stamp.Mask)!=stamp.Path))
-                throw new InvalidDataException();
+            bool reversible=snapshot && !stamp.Synthetic && hash!=stamp.OriginalHash &&
+                Path.GetExtension(stamp.Path).ToLowerInvariant() is ".cs" or ".razor" or ".cshtml" or ".js" or ".ts" or ".css" or ".scss";
+            bool locked=stamp.Synthetic || hash!=stamp.OriginalHash && !reversible;
+            if (!locked && tracked!=null && !tracked.Contains(stamp.Path))
+                throw Inventory.Failure("PROTECTED_SOURCE_NOT_TRACKED",stamp.Path);
+            if (!locked && map.Decode(stamp.Mask)!=stamp.Path)
+                throw Inventory.Failure("PROTECTED_PATH_MISMATCH",stamp.Path);
+            if (snapshot && !locked)
+            {
+                var bytes=LocalSnapshot.ReadBounded(path);
+                if (Ledger.Hash(bytes)!=hash) throw Inventory.Failure("PROTECTED_SOURCE_CHANGED",stamp.Path);
+                baselines.Add(stamp.Path,bytes);
+                if (reversible) redacted.Add(stamp.Path,[]);
+            }
             stamps.Add(stamp with { Synthetic=locked, OriginalHash=hash });
         }
         // Do not persist replacement file contents or original settings.
         var policy=new Rules(rules.Names,rules.Targets);
-        var result=book with { Files=stamps.ToArray(), RulesHash=Ledger.RuleHash(policy),
-            Solution=new SolutionProof(policy,generated) };
+        var result=book with { Version=snapshot ? 3 : book.Version, Files=stamps.ToArray(), RulesHash=Ledger.RuleHash(policy),
+            Solution=new SolutionProof(policy,generated), Snapshot=snapshot ? new LocalSnapshot(baselines,redacted) : null };
         var lookup=result.Files.ToDictionary(f=>f.Mask);
         foreach (var file in StandIns.Read(stage,result,ct))
         {
-            var stamp=lookup[file.Path];
-            if (!stamp.Synthetic && Ledger.Hash((file with { Text=map.Decode(file.Text) }).Bytes)!=stamp.OriginalHash)
-                throw new InvalidDataException();
+            if (!lookup.TryGetValue(file.Path,out var stamp))
+                throw Inventory.Failure("PROTECTED_UNEXPECTED_ENTRY",file.Path);
+            if (stamp.Synthetic) continue;
+            var decoded=(file with { Text=map.Decode(file.Text) }).Bytes;
+            if (!redacted.ContainsKey(stamp.Path) && Ledger.Hash(decoded)!=stamp.OriginalHash)
+                throw Inventory.Failure("PROTECTED_ROUNDTRIP_MISMATCH",stamp.Path);
+            if (snapshot)
+            {
+                var namesOnly=(file with { Text=map.Decode(file.Text,rules.Targets) }).Bytes;
+                if (redacted.ContainsKey(stamp.Path) || !namesOnly.SequenceEqual(decoded))
+                    redacted[stamp.Path]=namesOnly;
+            }
         }
-        if (Import.Plan(result,policy,stage,state,ct).Count!=0 || CleanHead(book.Source)!=book.Commit)
+        if (Import.Plan(result,policy,stage,state,ct).Count!=0 || !snapshot && CleanHead(book.Source)!=book.Commit)
             throw new InvalidDataException();
         return result;
     }

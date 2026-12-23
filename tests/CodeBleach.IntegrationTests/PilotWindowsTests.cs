@@ -118,5 +118,23 @@ public partial class PilotTests
         Assert.Equal("class OrnekKent {} // edit",File.ReadAllText(Path.Combine(restored,"OrnekKent.cs")));
         File.Delete(Path.Combine(partialTarget,"Blocked.cs"));
         await Cli(1,"solution-import",src,State,partialTarget,"--dry-run");
+
+        var snapshotSrc=Directory.CreateDirectory(Path.Combine(root,"snapshot-src")).FullName;
+        var snapshotSln=Path.Combine(snapshotSrc,"Acme.slnx");
+        File.WriteAllText(snapshotSln,"""<Solution><Project Path="Web.csproj"/></Solution>""");
+        File.WriteAllText(Path.Combine(snapshotSrc,"Web.csproj"),"<Project/>");
+        var snapshotOriginal=Path.Combine(snapshotSrc,"Worker.cs");
+        File.WriteAllText(snapshotOriginal,"class Worker {\n string password = \"PrivateExample\";\n int Value => 1;\n}");
+        var snapshotCopy=Path.Combine(root,"snapshot-copy");
+        var snapshotReview=Path.Combine(root,"snapshot-review");
+        await Cli(0,"solution",snapshotSln,"--snapshot","--state",State,"--skip-local-nuget","--auto-exclude",
+            "--redact-source","--stub-blocked","-o",snapshotCopy);
+        var snapshotFile=Path.Combine(snapshotCopy,"Worker.cs");
+        File.WriteAllText(snapshotFile,File.ReadAllText(snapshotFile).Replace("Value => 1","Value => 9"));
+        var snapshotDry=await Cli(0,"solution-import",snapshotSrc,State,snapshotCopy,"--dry-run");
+        await Cli(0,"solution-import",snapshotSrc,State,snapshotCopy,"--approve",snapshotDry.Trim().Split('\n').Last().Trim(),snapshotReview);
+        Assert.Contains("PrivateExample",File.ReadAllText(Path.Combine(snapshotReview,"Worker.cs")));
+        Assert.Contains("Value => 9",File.ReadAllText(Path.Combine(snapshotReview,"Worker.cs")));
+        Assert.Contains("Value => 1",File.ReadAllText(snapshotOriginal));
     }
 }
