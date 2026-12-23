@@ -7,7 +7,7 @@ namespace CodeBleach.Solutions;
 
 public static class SolutionExport
 {
-    const string Usage="codebleach <solution.slnx> [-o <new-directory>] [--rules <json>] [--root <source-root>] [--feed <local-directory> | --skip-local-nuget] [--gitleaks <executable>] [--state <private-directory>] [--diagnostics] [--auto-exclude] [--redact-source] [--list-excluded] [--exclude <relative-path>]";
+    const string Usage="codebleach <solution.slnx> [-o <new-directory>] [--rules <json>] [--root <source-root>] [--feed <local-directory> | --skip-local-nuget] [--gitleaks <executable>] [--state <private-directory>] [--diagnostics] [--auto-exclude] [--redact-source] [--stub-blocked] [--list-excluded] [--exclude <relative-path>]";
     static readonly HashSet<string> FrameworkNames=new(StringComparer.OrdinalIgnoreCase)
         {"System","Microsoft","App","Client","Web","Api","Server","Shared","Tests","Solution","Core","Common","Library","Test","Services","Domain","Data","Program","Application","Infrastructure","Blazor","Model","Models","Service","Project","Sample"};
 
@@ -19,10 +19,11 @@ public static class SolutionExport
         string? scanner=Environment.GetEnvironmentVariable("CODEBLEACH_GITLEAKS");
         var feeds=new List<string>();
         var exclude=new List<string>();
-        bool redact=false,listExcluded=false,autoExclude=false,diagnostics=false,skipLocalNuget=false;
+        bool partialCopy=false,redact=false,listExcluded=false,autoExclude=false,diagnostics=false,skipLocalNuget=false;
         for (int i=1;i<args.Length;i++)
         {
             if (args[i]=="--list-excluded") { listExcluded=true; continue; }
+            if (args[i]=="--stub-blocked") { partialCopy=true; continue; }
             if (args[i]=="--redact-source") { redact=true; continue; }
             if (args[i]=="--auto-exclude") { autoExclude=true; continue; }
             if (args[i]=="--diagnostics") { diagnostics=true; continue; }
@@ -48,6 +49,11 @@ public static class SolutionExport
                 default: Console.Error.WriteLine(Usage); return 2;
             }
             i++;
+        }
+        if (partialCopy && !redact)
+        {
+            Console.Error.WriteLine("--stub-blocked requires --redact-source and creates an incomplete review copy.");
+            return 2;
         }
         if (listExcluded && !autoExclude) { Console.Error.WriteLine(Usage); return 2; }
         if ((redact || autoExclude || exclude.Count>0) && (!skipLocalNuget || state!=null))
@@ -244,10 +250,22 @@ public static class SolutionExport
                 if (failures.Count>0)
                     Console.Error.WriteLine("Blocked: "+string.Join(", ",failures.Select(p=>$"{p.Key}={p.Value}")));
             }
+            var omitted=new SortedDictionary<string,int>(StringComparer.Ordinal);
+            void Omit(string reason,string path)
+            {
+                omitted[reason]=omitted.GetValueOrDefault(reason)+1;
+                if (diagnostics) Console.Error.WriteLine($"Stubbed {reason} (local only): {JsonSerializer.Serialize(path)}");
+            }
             Ledger book;
             Item[] masked;
-            try { (book,masked)=Mask.Prepare(graph.Root,head,rules,files,ct,Block,value=>shape=value); }
-            finally { Summary(); }
+            try { (book,masked)=Mask.Prepare(graph.Root,head,rules,files,ct,Block,value=>shape=value,partialCopy ? Omit : null); }
+            finally
+            {
+                Summary();
+                if (omitted.Count>0)
+                    Console.Error.WriteLine($"Incomplete review copy. Stubbed {omitted.Values.Sum()} entire files. "+
+                        string.Join(", ",omitted.Select(p=>$"{p.Key}={p.Value}")));
+            }
             var mask=new Mask(book.Map);
             if (packages.PublicIds.Any(id=>mask.Encode(id)!=id)) throw new InvalidDataException();
             string stageRoot=Path.Combine(parent,".cb-"+Guid.NewGuid().ToString("N"));
@@ -320,6 +338,7 @@ public static class SolutionExport
                 throw;
             }
             finally { if (Directory.Exists(stageRoot)) Directory.Delete(stageRoot,true); }
+            if (omitted.Count>0) Console.WriteLine("Incomplete review only. Search for 'CodeBleach omitted' in output. Do not build or deploy.");
             if (skipLocalNuget) Console.WriteLine("Source review only. NuGet resolution skipped. Check private package names before sharing. Restore may require extra packages.");
             if (exclude.Count>0) Console.WriteLine($"Explicitly excluded {exclude.Count} source paths.");
             if (saved) Console.WriteLine("Protected solution session saved. Use solution-import --help for review.");
