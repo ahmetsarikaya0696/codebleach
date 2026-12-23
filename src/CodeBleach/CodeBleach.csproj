@@ -14,7 +14,7 @@
     
     <!-- NuGet Metadata -->
     <PackageId>CodeBleach</PackageId>
-    <Version>2.5.0-pilot.22</Version>
+    <Version>2.5.0-pilot.23</Version>
     <Authors>YOLOVibeCode</Authors>
     <Description>Local .NET 10 source anonymization and review tool. Windows snapshot mode supports protected, Git-independent review of returned edits. Inspect all exports before sharing. Stubbed solutions are incomplete.</Description>
     <PackageTags>cli;sanitization;security;ai;privacy;codebleach;obfuscation;ast;roslyn;llm</PackageTags>
