@@ -52,4 +52,19 @@ public partial class PilotTests
         var change=Assert.Single(Import.Plan(book,Policy,Output,State,default));
         Assert.Equal(original.Replace("20","35").Replace("Other = 1","Other = 7"),Encoding.UTF8.GetString(change.Content!));
     }
+
+    [Fact]
+    public void ExistingEmptyStringsDoNotPreventOrdinalValueRestoration()
+    {
+        const string original="""class Settings { string password = "ExampleOnly"; int Timeout = 20; string Label = ""; }""";
+        var masked=original.Replace("ExampleOnly","");
+        var a=Encoding.UTF8.GetBytes(original);
+        var b=Encoding.UTF8.GetBytes(masked);
+        var c=Encoding.UTF8.GetBytes(masked.Replace("20","35"));
+        Assert.False(ProtectedValues.TryMerge(a,b,c,out _,false));
+        Assert.True(ProtectedValues.TryMerge(a,b,c,out var restored));
+        Assert.Equal(original.Replace("20","35"),Encoding.UTF8.GetString(restored));
+        var changed=Encoding.UTF8.GetBytes(masked.Replace("Label = \"\"","Label = \"Other\"").Replace("20","35"));
+        Assert.Throws<InvalidDataException>(()=>SnapshotMerge.Merge(a,b,changed,"A.cs",true));
+    }
 }

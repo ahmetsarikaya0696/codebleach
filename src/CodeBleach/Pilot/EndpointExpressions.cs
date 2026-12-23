@@ -16,12 +16,26 @@ internal static class EndpointExpressions
 
     // A host passed to a composer may be just the first part of a URL.
     // Do not hide evidence of that endpoint from the final scanner.
+    static bool CompleteUriArgument(ArgumentSyntax argument,BaseArgumentListSyntax args)
+    {
+        if (args.Parent is not BaseObjectCreationExpressionSyntax creation ||
+            args.Arguments.Count!=2 || args.Arguments[0]!=argument ||
+            args.Arguments.Any(a=>a.NameColon!=null)) return false;
+        var model=CSharpSemantics.Bind(creation.SyntaxTree);
+        return model.GetSymbolInfo(creation).Symbol is IMethodSymbol {MethodKind:MethodKind.Constructor} ctor &&
+            CSharpSemantics.PlatformType<Uri>(ctor.ContainingType) &&
+            model.GetSymbolInfo(args.Arguments[1].Expression).Symbol is IFieldSymbol kind &&
+            CSharpSemantics.PlatformType<UriKind>(kind.ContainingType) &&
+            kind.Name is "Absolute" or "RelativeOrAbsolute";
+    }
+
     internal static bool CanReplace(ExpressionSyntax value)
     {
         foreach (var parent in value.Ancestors())
         {
             if (parent is StatementSyntax or AnonymousFunctionExpressionSyntax) break;
-            if (parent is ArgumentSyntax { Parent:BaseArgumentListSyntax args } && args.Arguments.Count!=1 ||
+            if (parent is ArgumentSyntax { Parent:BaseArgumentListSyntax args } argument && args.Arguments.Count!=1 &&
+                !CompleteUriArgument(argument,args) ||
                 parent is InitializerExpressionSyntax init && !init.IsKind(SyntaxKind.ObjectInitializerExpression) ||
                 parent is CollectionExpressionSyntax) return false;
         }

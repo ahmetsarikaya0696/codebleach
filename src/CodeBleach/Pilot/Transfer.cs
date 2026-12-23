@@ -7,6 +7,7 @@ public static class Transfer
         var actual = StandIns.Read(directory,ledger,ct);
         var expected = ledger.Files.ToDictionary(f => f.Mask);
         if (actual.Count != expected.Count) throw new InvalidDataException();
+        var symbols=new SolutionSymbols(actual,ct);
         bool blocked=false;
         foreach (var item in actual)
         {
@@ -14,7 +15,7 @@ public static class Transfer
             if (item.Decision is not ("text" or "image") || !expected.TryGetValue(item.Path, out var stamp) ||
                 stamp.ExportHash != Ledger.Hash(item.Bytes))
                 throw new InvalidDataException();
-            var hit=Scanner.Scan(item with { Decision = "text" },0,[..rules.Names,..rules.Targets.Keys])
+            var hit=Scanner.Scan(item with { Decision = "text" },0,[..rules.Names,..rules.Targets.Keys],symbols)
                 .FirstOrDefault(f=>f.Severity=="block");
             if (hit==null) continue;
             if (report==null) throw new InvalidDataException();

@@ -37,8 +37,8 @@ public static class Scanner
 
     static Regex Pattern(string pattern) => new(pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
         TimeSpan.FromSeconds(1));
-    static readonly Regex MaskedNamespace = new(
-        @"\bCbAlias[0-9]{6}\.(?:App|Internal|Test|Net|IO)\b",RegexOptions.CultureInvariant,TimeSpan.FromSeconds(1));
+    internal static readonly Regex MaskedNamespace = new(
+        @"\bCbAlias[0-9]{6}(?:\.[A-Za-z_]\w*)*\.(?:App|Internal|Test|Net|IO|Com|Org|Tr|Dev|Local|Gov|Edu|Corp|Lan|Cloud|Co|Biz|Info)\b",RegexOptions.CultureInvariant|RegexOptions.IgnoreCase,TimeSpan.FromSeconds(1));
 
     const string SensitiveName = @"ad\s*soyad|full.?name|(?:db|smtp|user)?password|pwd|(?:client.?|app.?)?secret|api.?key|(?:access.?|refresh.?)?token|private.?key|connectionstrings?|data source|server";
     internal static readonly Regex Sensitive = Pattern($$"""
@@ -121,7 +121,7 @@ public static class Scanner
 
     // Check only the operator that triggered the match. Never exempt an entire line,
     // decoded string, comment, path or configuration entry.
-    static bool RuntimeAssignment(SemanticModel model,int position)
+    internal static bool RuntimeAssignment(SemanticModel model,int position,bool strict=false)
     {
         var op=model.SyntaxTree.GetRoot().FindToken(position);
         if (op.SpanStart!=position) return false;
@@ -140,8 +140,10 @@ public static class Scanner
             && literal.Token.Text=="\"\"") return true;
         if (value.IsKind(SyntaxKind.DefaultLiteralExpression) || value.IsKind(SyntaxKind.NullLiteralExpression)
             || value is DefaultExpressionSyntax) return true;
-        if (model.GetConstantValue(value).Value is string { Length:>0 }) return false;
+        if (model.GetConstantValue(value).Value is string constant)
+            return constant.Length==0 && value is IdentifierNameSyntax or MemberAccessExpressionSyntax;
         if (CSharpSemantics.RuntimeRead(model,value)) return true;
+        if (strict) return false;
         if (value is ObjectCreationExpressionSyntax creation &&
             creation.Type.ToString() is "CancellationTokenSource" or "CancellationToken" &&
             creation.ArgumentList?.Arguments.Count==0 && creation.Initializer==null &&
@@ -167,7 +169,9 @@ public static class Scanner
     static readonly Regex RazorDefault=Pattern(
         @"\bCancellationToken\s+\w*token\s*=\s*default(?:\s*\(\s*CancellationToken\s*\))?\s*(?=[,);])");
 
-    public static IEnumerable<Finding> Scan(Item file, int number, string[] names)
+    public static IEnumerable<Finding> Scan(Item file,int number,string[] names) => Scan(file,number,names,null);
+
+    internal static IEnumerable<Finding> Scan(Item file, int number, string[] names,SolutionSymbols? symbols)
     {
         if (file.Decision != "text")
         {
@@ -177,9 +181,10 @@ public static class Scanner
         var extension=Path.GetExtension(file.Path).ToLowerInvariant();
         var packageLines=extension is ".csproj" or ".props" or ".targets"
             ? PackageIdentityView.AddressLines(file.Text) : null;
-        var syntax=new Lazy<SyntaxTree>(()=>CSharpSyntaxTree.ParseText(file.Text));
-        var razorOffsets=new Lazy<HashSet<int>>(()=>RazorRedaction.FrameworkOffsets(file));
-        var semantics=new Lazy<SemanticModel>(()=>CSharpSemantics.Bind(syntax.Value));
+        var shared=new Lazy<SemanticModel?>(()=>symbols?.Bind(file));
+        var syntax=new Lazy<SyntaxTree>(()=>shared.Value?.SyntaxTree ?? CSharpSyntaxTree.ParseText(file.Text));
+        var razor=new Lazy<RazorRedaction.ScanView>(()=>RazorRedaction.Inspect(file,symbols));
+        var semantics=new Lazy<SemanticModel>(()=>shared.Value ?? CSharpSemantics.Bind(syntax.Value));
         int offset=0;
         IEnumerable<Finding> Inspect(string raw, int line, bool sourceLine=false)
         {
@@ -205,6 +210,7 @@ public static class Scanner
                         SourceRedaction.IsPlaceholder(text,op+1,extension)) continue;
                     if (SourcePatterns.Runtime(text,op,hit.Groups["assignment"].Value,extension)) continue;
                     if (extension==".cs" && RuntimeAssignment(semantics.Value,offset+op)) continue;
+                    if (extension is ".razor" or ".cshtml" && razor.Value.RuntimeOperators.Contains(offset+op)) continue;
                     if ((extension is ".razor" or ".cshtml") && text[op]=='=' &&
                         RazorDefault.Matches(text).Any(m=>m.Index<=op && op<m.Index+m.Length)) continue;
                 }
@@ -253,8 +259,12 @@ public static class Scanner
                     });
                 }
                 if (extension is ".razor" or ".cshtml" && text==raw && addressInput==raw && addressText==raw)
+                {
+                    addressText=MaskedNamespace.Replace(addressText,m=>
+                        razor.Value.Qualifiers.Contains((offset+m.Index,m.Length)) ? m.Value.Replace('.','_') : m.Value);
                     addressText=Regex.Replace(addressText,@"\bSystem\.(?:Net|IO)\b",m=>
-                        razorOffsets.Value.Contains(offset+m.Index) ? "Framework" : m.Value);
+                        razor.Value.Qualifiers.Contains((offset+m.Index,m.Length)) ? "Framework" : m.Value);
+                }
                 switch (Path.GetExtension(file.Path).ToLowerInvariant())
                 {
                     case ".cs": case ".razor": case ".cshtml":
@@ -268,7 +278,9 @@ public static class Scanner
                         break;
                 }
             }
-            var address=Address.Match(Regex.Replace(addressText, @"https?:\/\/[a-z0-9-]+\.invalid(?=[\/\s""']|$)", "local").Replace("Microsoft.NET.Test.Sdk", "TestSdk").Replace("Microsoft.NET.Sdk", "DotNetSdk"));
+            var addressView=Regex.Replace(addressText, @"https?:\/\/[a-z0-9-]+\.invalid(?=[\/\s""']|$)", "local")
+                .Replace("Microsoft.NET.Test.Sdk","TestSdk").Replace("Microsoft.NET.Sdk","DotNetSdk");
+            var address=Address.Match(addressView);
             if (address.Success)
             {
                 var context=line==0 ? "path" : !sourceLine || text!=raw ? "decoded" :
@@ -279,6 +291,8 @@ public static class Scanner
                     address.Value.StartsWith(':') ? "port" :
                     address.Value.Contains('/') || address.Value.Contains('\\') ? "filesystem" :
                     address.Value.All(c=>char.IsDigit(c) || c=='.') ? "ipv4-like" : "hostname";
+                if (extension==".cs" && sourceLine && raw==addressView)
+                    context=MatchShape.Describe(address,raw,true,offset,syntax);
                 yield return new(number,line,"endpoint","block") { Shape=context+"-"+kind };
             }
             if (Review.IsMatch(text)) yield return new(number,line,"context","review");
@@ -293,10 +307,16 @@ public static class Scanner
         }
         if (extension is ".razor" or ".cshtml" or ".js" or ".ts" or ".json")
         {
-            var extra=IndirectAssignment.Match(file.Text);
-            if (extra.Success)
+            foreach (Match extra in IndirectAssignment.Matches(file.Text))
+            {
+                // Only a proven operator mapped from valid embedded C# can
+                // exempt the indirect match. Raw markup/script remains blocked.
+                if (extension is ".razor" or ".cshtml" &&
+                    razor.Value.RuntimeOperators.Contains(extra.Index+extra.Length-1)) continue;
                 yield return new(number,file.Text.AsSpan(0,extra.Index).Count('\n')+1,"personal-or-secret","block")
                     { Shape="indirect-assignment", Category="credential-assignment" };
+                break;
+            }
         }
         if (file.Path.EndsWith(".json",StringComparison.OrdinalIgnoreCase) && file.Text.Contains('\\'))
         {
@@ -310,7 +330,10 @@ public static class Scanner
         if (extension is ".razor" or ".cshtml")
         {
             var lines=Microsoft.CodeAnalysis.Text.SourceText.From(file.Text).Lines;
-            foreach (var (start,value) in RazorRedaction.Values(file))
+            foreach (var position in razor.Value.SecretTargets)
+                yield return new(number,lines.GetLineFromPosition(position).LineNumber+1,"personal-or-secret","block")
+                    { Shape="razor-sensitive-target", Category="credential-assignment" };
+            foreach (var (start,value) in razor.Value.Values)
                 foreach (var f in Inspect(value,lines.GetLineFromPosition(start).LineNumber+1)) yield return f;
         }
         if (!file.Path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)) yield break;
@@ -324,6 +347,8 @@ public static class Scanner
                     "personal-or-secret","block") { Shape="constant-reference", Category="credential-assignment" };
             if (node is not (LiteralExpressionSyntax or BinaryExpressionSyntax or InterpolatedStringExpressionSyntax)) continue;
             int line = node.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+            if (symbols?.SensitiveConstant(tree,node.Span)==true)
+                yield return new(number,line,"personal-or-secret","block") { Shape="sensitive-constant-declaration", Category="credential-assignment" };
             if (HasSensitiveTarget(node) && (node is InterpolatedStringExpressionSyntax ||
                 node is LiteralExpressionSyntax literal && !literal.IsKind(SyntaxKind.DefaultLiteralExpression) &&
                     !literal.IsKind(SyntaxKind.NullLiteralExpression) && literal.Token.Text!="\"\"" ||

@@ -42,6 +42,7 @@ public static class Import
     {
         Inventory.Separate(book.Source,output,state);
         var files = StandIns.Read(output,book,ct);
+        var symbols=new SolutionSymbols(files,ct);
         var map = new Mask(book.Map);
         var stamps = book.Files.ToDictionary(f => f.Mask);
         var changes = new List<Change>();
@@ -68,12 +69,12 @@ public static class Import
             if (!paths.Add(path)) throw Inventory.Failure("IMPORT_DUPLICATE_PATH",path);
             bool known = stamps.Remove(file.Path,out var stamp);
             if (known && stamp!.ExportHash == Ledger.Hash(file.Bytes)) continue;
-            if (Scanner.Scan(file,0,[..rules.Names,..rules.Targets.Keys]).Any(f => f.Severity=="block"))
+            if (Scanner.Scan(file,0,[..rules.Names,..rules.Targets.Keys],symbols).Any(f => f.Severity=="block"))
                 throw Inventory.Failure("IMPORT_BLOCKED_CONTENT",file.Path);
             incoming?.Add(file);
             byte[]? before = known ? Baseline(book,stamp!) : null;
             bool protectedEdit=known && book.Snapshot?.Redacted.ContainsKey(path)==true;
-            bool protectedProject=book.Version==Ledger.SnapshotVersion && protectedEdit && path.EndsWith(".csproj",StringComparison.OrdinalIgnoreCase);
+            bool protectedProject=book.Version>=4 && protectedEdit && path.EndsWith(".csproj",StringComparison.OrdinalIgnoreCase);
             var decoded = file with { Path=path,Text=map.Decode(file.Text,protectedEdit ? rules.Targets : null) };
             if (rules.Targets.Any(t => file.Path.Contains(t.Value) || path.Contains(t.Key) ||
                 !protectedEdit && (file.Text.Contains(t.Value) ||
@@ -84,7 +85,7 @@ public static class Import
             {
                 // A scrubbed project must pass its XML policy. No line-based fallback.
                 after=protectedProject ? ProjectEdits.Restore(before!,sanitized,after,path)
-                    : SnapshotMerge.Merge(before!,sanitized,after,path,true,book.Version==Ledger.SnapshotVersion);
+                    : SnapshotMerge.Merge(before!,sanitized,after,path,true,book.Version>=4,book.Version==Ledger.SnapshotVersion);
                 if (rules.Targets.Values.Any(value=>Encoding.UTF8.GetString(after).Contains(value)))
                     throw Inventory.Failure("NEW_SYNTHETIC_TARGET",path);
             }

@@ -51,7 +51,7 @@ public sealed class Mask
             _ => null
         };
 
-    public static (Ledger Record, Item[] Files) Prepare(string source, string commit, Rules rules, List<Item> files, CancellationToken ct = default, Action<string,string?,int>? report = null, Action<string>? shape = null, Action<string,string>? stubBlocked = null)
+    public static (Ledger Record, Item[] Files) Prepare(string source, string commit, Rules rules, List<Item> files, CancellationToken ct = default, Action<string,string?,int>? report = null, Action<string>? shape = null, Action<string,string>? stubBlocked = null, Action<string,Finding,string>? omissionDetail=null)
     {
         InvalidDataException Fail(string reason,string? path=null)
         {
@@ -105,6 +105,15 @@ public sealed class Mask
         {
             throw Fail("ALIAS_CONFLICT");
         }
+        var originalsContext=new SolutionSymbols(selected.Values,ct);
+        var encodedCandidates=new List<Item>();
+        foreach (var item in selected.Values.Where(i=>i.Decision=="text" && i.Path.EndsWith(".cs",StringComparison.OrdinalIgnoreCase)))
+        {
+            ct.ThrowIfCancellationRequested();
+            try { encodedCandidates.Add(item with {Path=mask.Encode(item.Path),Text=mask.Encode(item.Text)}); }
+            catch (InvalidDataException) { /* The normal validation below rejects this item. */ }
+        }
+        var maskedContext=new SolutionSymbols(encodedCandidates,ct);
         bool blocked=false;
         var stamps = new List<Stamp>();
         var result = new List<Item>();
@@ -116,9 +125,10 @@ public sealed class Mask
             string? placeholder=stubBlocked==null || stubs.ContainsKey(item.Path) ? null :
                 ReviewPlaceholder(item.Path);
             bool omitted=false;
-            var hit=Scanner.Scan(item,0,[]).FirstOrDefault(f=>f.Rule=="personal-or-secret");
+            var hit=Scanner.Scan(item,0,[],originalsContext).FirstOrDefault(f=>f.Rule=="personal-or-secret");
             if (placeholder!=null && hit is { Line: >0 })
             {
+                omissionDetail?.Invoke(item.Path,hit,"before-name-mapping");
                 stubBlocked!(hit.Category ?? hit.Rule,item.Path);
                 item=item with { Text=placeholder };
                 omitted=true;
@@ -157,10 +167,11 @@ public sealed class Mask
             }
             if (!omitted && placeholder!=null)
             {
-                var remaining=Scanner.Scan(changed,0,[..rules.Names,..rules.Targets.Keys])
+                var remaining=Scanner.Scan(changed,0,[..rules.Names,..rules.Targets.Keys],maskedContext)
                     .FirstOrDefault(f=>f.Severity=="block");
                 if (remaining is {Line: >0})
                 {
+                    omissionDetail?.Invoke(item.Path,remaining,"after-name-mapping");
                     stubBlocked!(remaining.Category ?? remaining.Rule,item.Path);
                     changed=changed with {Text=placeholder};
                     omitted=true;
@@ -171,6 +182,32 @@ public sealed class Mask
             result.Add(changed);
         }
         if (blocked) throw new InvalidDataException();
+        if (stubBlocked!=null)
+        {
+            // A type declaration can disappear when its file is stubbed. Rebind
+            // the exact candidate bytes and never publish an invalid exemption.
+            for (int pass=0;pass<4;pass++)
+            {
+                var finalContext=new SolutionSymbols(result,ct);
+                bool changedAny=false;
+                for (int i=0;i<result.Count;i++)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (stamps[i].Synthetic) continue;
+                    var item=result[i];
+                    var finding=Scanner.Scan(item,0,[..rules.Names,..rules.Targets.Keys],finalContext)
+                        .FirstOrDefault(f=>f.Severity=="block");
+                    if (finding is not {Line:>0} || ReviewPlaceholder(item.Path) is not string text) continue;
+                    omissionDetail?.Invoke(stamps[i].Path,finding,"candidate-rebind");
+                    stubBlocked(finding.Category ?? finding.Rule,stamps[i].Path);
+                    result[i]=item with {Text=text};
+                    stamps[i]=stamps[i] with {Synthetic=true,ExportHash=Ledger.Hash(result[i].Bytes)};
+                    changedAny=true;
+                }
+                if (!changedAny) break;
+                if (pass==3) throw Fail("SEMANTIC_REBIND_LIMIT");
+            }
+        }
         foreach (var config in files.Where(f => f.Decision == "excluded" && StandIns.IsNuGet(f.Path)))
         {
             using var input = File.OpenRead(Inventory.Resolve(source,config.Path));
