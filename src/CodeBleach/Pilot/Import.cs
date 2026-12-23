@@ -46,6 +46,7 @@ public static class Import
         var map = new Mask(book.Map);
         var stamps = book.Files.ToDictionary(f => f.Mask);
         var changes = new List<Change>();
+        var dependentFiles=new List<Item>();
         var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var file in files)
         {
@@ -68,7 +69,12 @@ public static class Import
             var local = Inventory.Resolve(book.Source,path);
             if (!paths.Add(path)) throw Inventory.Failure("IMPORT_DUPLICATE_PATH",path);
             bool known = stamps.Remove(file.Path,out var stamp);
-            if (known && stamp!.ExportHash == Ledger.Hash(file.Bytes)) continue;
+            if (known && stamp!.ExportHash == Ledger.Hash(file.Bytes))
+            {
+                if (book.Version>=7 && Path.GetExtension(file.Path).ToLowerInvariant() is ".cs" or ".razor" or ".cshtml")
+                    dependentFiles.Add(file);
+                continue;
+            }
             if (Scanner.Scan(file,0,[..rules.Names,..rules.Targets.Keys],symbols).Any(f => f.Severity=="block"))
                 throw Inventory.Failure("IMPORT_BLOCKED_CONTENT",file.Path);
             incoming?.Add(file);
@@ -86,7 +92,7 @@ public static class Import
                 // A scrubbed project must pass its XML policy. No line-based fallback.
                 after=protectedProject ? ProjectEdits.Restore(before!,sanitized,after,path)
                     : book.Version>=6 && book.Snapshot.Expressions.TryGetValue(path,out var slots)
-                        ? ExpressionIsolation.Restore(before!,sanitized,after,slots,path)
+                        ? ExpressionIsolation.Restore(before!,sanitized,after,slots,path,book.Version>=7)
                         : SnapshotMerge.Merge(before!,sanitized,after,path,true,book.Version>=4,book.Version>=5);
                 if (rules.Targets.Values.Any(value=>Encoding.UTF8.GetString(after).Contains(value)))
                     throw Inventory.Failure("NEW_SYNTHETIC_TARGET",path);
@@ -119,6 +125,15 @@ public static class Import
             if (matches.Count>1) throw new InvalidDataException();
             changes.Add(new Change(matches.Count==1 ? "rename-from" : "delete",missing.Path,null) { ExpectedHash=book.Snapshot!=null ? missing.OriginalHash : null });
         }
+        // A changed constant, reference or declaration can alter another
+        // file's binding without changing any bytes in that dependent file.
+        if (changes.Count!=0)
+            foreach (var dependent in dependentFiles)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (Scanner.Scan(dependent,0,[..rules.Names,..rules.Targets.Keys],symbols).Any(f=>f.Severity=="block"))
+                    throw Inventory.Failure("IMPORT_DEPENDENT_CONTENT",dependent.Path);
+            }
         return changes;
     }
 

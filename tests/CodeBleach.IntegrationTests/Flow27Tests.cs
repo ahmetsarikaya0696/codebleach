@@ -140,4 +140,16 @@ public partial class PilotTests
         Assert.Contains("SafeTitle",masked.Text);
         Assert.Contains(Scanner.Scan(masked,0,[]),f=>f.Shape=="sensitive-indexer-write" && f.Line==9);
     }
+
+    [Fact]
+    public void Flow27ImportRechecksUnmodifiedConsumersOfEditedKeys()
+    {
+        File.WriteAllText(Path.Combine(Source,"Keys.cs"),"""class Keys { public const string Field = "Title"; }""");
+        File.WriteAllText(Path.Combine(Source,"Consumer.cs"),"""class Consumer { void Set(dynamic cfg){ cfg[Keys.Field]="Example"; } }""");
+        var book=SnapshotFixture();
+        Assert.Empty(Import.Plan(book,Policy,Output,State,default));
+        File.WriteAllText(Path.Combine(Output,"Keys.cs"),"""class Keys { public const string Field = "Password"; }""");
+        var failure=Assert.Throws<InvalidDataException>(()=>Import.Plan(book,Policy,Output,State,default));
+        Assert.Equal("IMPORT_DEPENDENT_CONTENT",failure.Data["InventoryReason"]);
+    }
 }
