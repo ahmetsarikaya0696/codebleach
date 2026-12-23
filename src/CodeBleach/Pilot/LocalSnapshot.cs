@@ -21,7 +21,7 @@ public sealed record LocalSnapshot(Dictionary<string,byte[]> Originals, Dictiona
             or ".codebleach" or ".codebleach-rules.json" ||
         name.EndsWith(".dpapi",StringComparison.OrdinalIgnoreCase);
 
-    static void CreatePrivateStage(string path)
+    internal static void CreatePrivateStage(string path)
     {
         // Restored credentials must never be exposed to a shared parent's readers,
         // including while the review is being assembled.

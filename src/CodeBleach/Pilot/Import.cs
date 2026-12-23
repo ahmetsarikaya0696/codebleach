@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using CodeBleach.Solutions;
 using static CodeBleach.Pilot.ProcessRunner;
 
 namespace CodeBleach.Pilot;
@@ -35,6 +36,9 @@ public static class Import
     }
 
     public static List<Change> Plan(Ledger book, Rules rules, string output, string state, CancellationToken ct)
+        => Plan(book,rules,output,state,ct,null);
+
+    static List<Change> Plan(Ledger book,Rules rules,string output,string state,CancellationToken ct,List<Item>? incoming)
     {
         Inventory.Separate(book.Source,output,state);
         var files = StandIns.Read(output,book,ct);
@@ -66,6 +70,7 @@ public static class Import
             if (known && stamp!.ExportHash == Ledger.Hash(file.Bytes)) continue;
             if (Scanner.Scan(file,0,[..rules.Names,..rules.Targets.Keys]).Any(f => f.Severity=="block"))
                 throw Inventory.Failure("IMPORT_BLOCKED_CONTENT",file.Path);
+            incoming?.Add(file);
             byte[]? before = known ? Baseline(book,stamp!) : null;
             bool protectedEdit=known && book.Snapshot?.Redacted.ContainsKey(path)==true;
             var decoded = file with { Path=path,Text=map.Decode(file.Text,protectedEdit ? rules.Targets : null) };
@@ -168,7 +173,10 @@ public static class Import
         var source=book.Source;
         var head=book.Snapshot==null ? CleanHead(source) : book.Commit;
         if (book.Snapshot==null) Git(source,"merge-base","--is-ancestor",book.Commit,head);
-        var changes=Plan(book,rules,output,state,ct);
+        List<Item>? incoming=book.Snapshot==null ? null : [];
+        var changes=Plan(book,rules,output,state,ct,incoming);
+        if (incoming is { Count: >0 })
+            SolutionAudit.CheckReturned(source,state,output,incoming,ct);
         var digest=ApprovalDigest(book,head,changes);
         int index=0;
         foreach (var c in changes)

@@ -9,6 +9,56 @@ internal static class SolutionAudit
     const int FindingsExitCode=73;
     sealed record Hit(string File,int StartLine,string RuleID);
 
+    internal static string? ResolveScanner(string? configured,params string[] untrusted)
+    {
+        string? Trusted(string path)
+        {
+            if (!Path.IsPathFullyQualified(path) || !File.Exists(path)) return null;
+            path=Path.GetFullPath(path);
+            if (untrusted.Any(root=>path.StartsWith(Inventory.Root(root)+Path.DirectorySeparatorChar,
+                    StringComparison.OrdinalIgnoreCase))) return null;
+            if (File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint)) return null;
+            for (var dir=new FileInfo(path).Directory;dir!=null;dir=dir.Parent)
+                if (dir.Attributes.HasFlag(FileAttributes.ReparsePoint)) return null;
+            return path;
+        }
+
+        if (!string.IsNullOrWhiteSpace(configured)) return Trusted(configured);
+        return (Environment.GetEnvironmentVariable("PATH")??"").Split(Path.PathSeparator)
+            .Where(Path.IsPathFullyQualified)
+            .Select(dir=>Trusted(Path.Combine(dir,OperatingSystem.IsWindows()?"gitleaks.exe":"gitleaks")))
+            .FirstOrDefault(path=>path!=null);
+    }
+
+    // Audit the same in-memory masked bytes that produced the plan. Never invoke
+    // the external scanner in the USB tree or hand it a restored secret.
+    internal static void CheckReturned(string source,string state,string output,List<Item> items,CancellationToken ct)
+    {
+        var scanner=ResolveScanner(Environment.GetEnvironmentVariable("CODEBLEACH_GITLEAKS"),source,output,state)
+            ?? throw Inventory.Failure("TRUSTED_GITLEAKS_REQUIRED","");
+        var work=Path.Combine(Inventory.Root(state),".cb-audit-"+Guid.NewGuid().ToString("N"));
+        LocalSnapshot.CreatePrivateStage(work);
+        try
+        {
+            var stage=Directory.CreateDirectory(Path.Combine(work,"incoming")).FullName;
+            var hashes=new Dictionary<string,string>(StringComparer.Ordinal);
+            foreach (var item in items)
+            {
+                ct.ThrowIfCancellationRequested();
+                var path=Inventory.Resolve(stage,item.Path);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                var bytes=item.Bytes;
+                using var stream=File.Open(path,FileMode.CreateNew,FileAccess.Write);
+                stream.Write(bytes);
+                hashes.Add(item.Path,Ledger.Hash(bytes));
+            }
+            var hits=Scan(work,scanner,stage,hashes);
+            VerifyFiles(stage,hashes,ct);
+            if (hits.Count!=0) throw Inventory.Failure("IMPORT_GITLEAKS",hits.Keys.First());
+        }
+        finally { Directory.Delete(work,true); }
+    }
+
     // Only pass known relative names and line numbers to the caller. Never log scanner text.
     internal static Dictionary<string,int> Scan(string work,string scanner,string stage,
         Dictionary<string,string> hashes)

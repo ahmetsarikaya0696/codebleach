@@ -89,17 +89,10 @@ public static class SolutionExport
                 Inventory.Separate(sourceRoot,state,destination);
                 head=snapshot ? "snapshot" : ProcessRunner.CleanHead(sourceRoot);
             }
-            if (string.IsNullOrWhiteSpace(scanner))
+            scanner=SolutionAudit.ResolveScanner(scanner,sourceRoot,destination);
+            if (scanner==null)
             {
-                scanner=(Environment.GetEnvironmentVariable("PATH")??"").Split(Path.PathSeparator)
-                    .Where(Path.IsPathFullyQualified)
-                    .Select(dir=>Path.GetFullPath(Path.Combine(dir,OperatingSystem.IsWindows()?"gitleaks.exe":"gitleaks")))
-                    .FirstOrDefault(path=>File.Exists(path) && !path.StartsWith(sourceRoot+Path.DirectorySeparatorChar,
-                        StringComparison.OrdinalIgnoreCase));
-            }
-            if (scanner==null || !Path.IsPathFullyQualified(scanner) || !File.Exists(scanner))
-            {
-                Console.Error.WriteLine("Set CODEBLEACH_GITLEAKS or pass --gitleaks with an absolute executable path.");
+                Console.Error.WriteLine("Set CODEBLEACH_GITLEAKS or pass --gitleaks with a trusted absolute path outside the project.");
                 return 2;
             }
             step="solution references";
