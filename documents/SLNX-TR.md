@@ -2,6 +2,8 @@
 
 .NET 10 SDK ve güvenilir Gitleaks 8.24.3 ile test edildi. Gitleaks'i kaynak ağacının dışında tutun. Çalıştırılabilir dosya PATH üzerinde yoksa mutlak yolunu CODEBLEACH_GITLEAKS ortam değişkenine veya --gitleaks seçeneğine verin.
 
+> **USB ile geri dönüş için sayfanın sonundaki Pilot.22 adımlarını kullanın.** İlk dışa aktarmada `--snapshot` ve `--state` birlikte gerekir. Aşağıdaki tek yönlü örnekler oturum kaydetmez.
+
 ## PowerShell ile kullanım
 
     codebleach 'C:\Dev\Acme\Acme.slnx'
@@ -192,33 +194,48 @@ Yalnızca paylaşım izni varsa, içerikleri ve özel paket adlarını inceledik
 
 Onay sırasında aynı değişiklikler ve kaynak HEAD yeniden denetlenir. Silme ve taşımalar ayrıca --allow-delete ister. İlk denemede bu seçeneği kullanmayın. Yeni dosyalar git diff çıktısında görünmeyebilir. Bunları tek tek inceleyin. İşlem asıl dalı değiştirmez. Geri çevrilmiş isimleri içeren inceleme ağacı gizlidir. Doğrulama ve testlerden sonra birleştirme kararı size aittir.
 
-## Pilot.21 · Git olmadan korumalı snapshot ve USB dönüşü
+## Pilot.22 · Git olmadan korumalı snapshot ve USB dönüşü
 
 Pilot.20'nin kaydı tüm düzenlenebilir dosyaların Git indeksinde bulunmasını gerektiriyordu. Git durumunun temiz olması bunu garanti etmez. Örneğin yok sayılan yerel bir .cs dosyası taramaya girerse eski kayıt reddedilir. Pilot.21 bu durumu sentetik testte yeniden üretir ve PROTECTED_SOURCE_NOT_TRACKED koduyla raporlar. Gerçek kullanıcı projesindeki tekil neden kaynak dosyaları incelenmeden kesinleşmemiştir.
 
 --snapshot ile kaynak Git deposu olmak zorunda değildir. Commit ve stash gerekmez. Kaynakta var olan düzenlenebilir dosyaların başlangıç baytları ve redaksiyon sonrası metinleri yalnızca şifreli DPAPI kaydında bulunur. Üretilen kopyada eşleme dosyası yoktur. Aynı Windows kullanıcısı ve aynı kaynak/çıktı yolu gerekir. Pilot.20'nin başarısız veya tek yönlü çıktıları yeni oturuma çevrilemez.
 
-    $cb = 'C:\Tools\CodeBleach21\tool\codebleach.exe'
-    $rules = 'C:\Tools\CodeBleach21\rules.json'
-    $solution = (Read-Host 'SLNX tam yolu').Trim('"')
+    $cb = 'C:\Tools\CodeBleach22\tool\codebleach.exe'
+    $rules = 'C:\Tools\CodeBleach22\rules.json'
+    $solution = (Read-Host 'SLNX tam yolu').Trim().Trim('"')
+    if (-not $solution) { throw 'SLNX yolu boş olamaz' }
+    foreach ($path in @($cb, $rules, $solution)) {
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Dosya bulunamadı $path" }
+    }
+    $solution = (Resolve-Path -LiteralPath $solution).Path
     $sourceRoot = Split-Path -Parent $solution
-    $state = Join-Path $env:LOCALAPPDATA 'CodeBleach\Sessions\Project10'
-    $output = 'C:\Anonim\Project10'
+    $state = Join-Path $env:LOCALAPPDATA 'CodeBleach\Sessions\Project11'
+    $output = 'C:\Anonim\Project11'
+    if ((Test-Path -LiteralPath $state) -or (Test-Path -LiteralPath $output)) { throw 'Yeni bir oturum ve çıktı yolu seçin' }
+    New-Item -ItemType Directory -Path 'C:\Anonim' -Force | Out-Null
     & $cb solution $solution --root $sourceRoot --rules $rules --skip-local-nuget --auto-exclude --redact-source --stub-blocked --snapshot --state $state -o $output
     if ($LASTEXITCODE) { throw 'Dışa aktarma başarısız' }
     & $cb solution-import $sourceRoot $state $output --dry-run --diagnostics
     if ($LASTEXITCODE) { throw 'Önizleme başarısız' }
     & $cb solution-import $sourceRoot $state $output --list-locked
 
-Solution kaynak kökünün altındaysa $sourceRoot değerini doğru bağımsız köke ayarlayın. C:\Anonim üst klasörü mevcut olmalıdır. Yalnızca paylaşım kontrolü ve izni tamamlanan Project10 dizinini USB'ye/ayrı private depoya taşıyın. DPAPI, rules.json, orijinal kaynak ve tanılama çıktıları ilk bilgisayarda kalır. GitHub'daki snapshot'ta korumalı dosyaların baytları ve satır sonları korunmalıdır. Başka bilgisayarda Git zorunlu değildir. Dışa aktarılan dosyaların eksiksiz geri geldiğini kontrol edin.
+Solution kaynak kökünün altındaysa $sourceRoot değerini doğru bağımsız köke ayarlayın. C:\Anonim üst klasörü mevcut olmalıdır. Yalnızca paylaşım kontrolü ve izni tamamlanan Project11 dizinini USB'ye/ayrı private depoya taşıyın. DPAPI, rules.json, orijinal kaynak ve tanılama çıktıları ilk bilgisayarda kalır. GitHub'daki snapshot'ta korumalı dosyaların baytları ve satır sonları korunmalıdır. Başka bilgisayarda Git zorunlu değildir. Dışa aktarılan dosyaların eksiksiz geri geldiğini kontrol edin.
 
-Geliştirme tamamlandığında yerel Project10 kopyasının yedeğini alın, güncel anonim çıktıyı aynı yola yerleştirin. Önizleme son satırındaki özet güncel değişiklik planına bağlıdır.
+### Taşıma ve geri dönüş
+
+- `CodeBleach.Session.json` rastgele bir oturum kimliği içerir. Anonim kopyayla birlikte taşıyın ve değiştirmeyin. Eksik veya farklı kimlik aktarımı durdurur. Bu kontrol yanlış kopyayı yakalar. Dosyayı kopyalayabilen bir kişinin kimliğini veya kodun güvenilirliğini doğrulamaz.
+- Önizleme ve onay, değişen anonim dosyaları da Gitleaks ile tarar. Güvenilir çalıştırılabilir dosyayı kaynak ve çıktı dizinleri dışında tutun. PATH veya CODEBLEACH_GITLEAKS ile gerçek dosyanın tam yolunu belirtin. Bağlantı veya yönlendirme kullanmayın.
+- `--auto-exclude` uygulama günlüklerini de ayırır. Bu işlem her günlük biçimini tanımaz. Dış paylaşım öncesi dosya adlarını, yorumları, metinleri ve özel paketleri yerelde inceleyin.
+- `--diagnostics` dosya yollarını gösterebilir. Çıktıyı paylaşmayın. Yeniden oluşturulan kaynakları yalnızca erişim izinlerini destekleyen yerel bir diskte tutun.
+- Başka makineden gelen değişiklikleri onaylamadan önce anonim kopyadaki farkları inceleyin. Proje, derleme betiği ve paket değişikliklerini incelemeden IDE'de açmayın veya çalıştırmayın.
+
+Geliştirme tamamlandığında yerel Project11 kopyasının yedeğini alın, güncel anonim çıktıyı aynı yola yerleştirin. Önizleme son satırındaki özet güncel değişiklik planına bağlıdır.
 
     & $cb solution-import $sourceRoot $state $output --dry-run --diagnostics
     if ($LASTEXITCODE) { throw 'Önizleme başarısız' }
     $digest = Read-Host 'Son önizleme özeti'
-    $review = 'C:\Anonim\Review10'
+    $review = Join-Path $env:LOCALAPPDATA 'CodeBleach\Review11'
     & $cb solution-import $sourceRoot $state $output --approve $digest $review --diagnostics
     if ($LASTEXITCODE) { throw 'Geri dönüş başarısız' }
 
-Snapshot modu ayrı bir yerel inceleme klasörü oluşturur. Asıl kaynak değişmez. Orijinal kaynaktan güncel dosyaları kopyalar (Git metaverisi, bin, obj, .vs ve TFVC çalışma önbellekleri hariç), yalnızca onaylanan değişiklikleri uygular. İnceleme klasörü gerçek hassas içerik barındırır, paylaşmayın. Dosya silmeleri için ayrıca --allow-delete gerekir. Kaynakta ve dış kopyada aynı satır değişirse veya maskeleme uygulanan satır düzenlenirse işlem durur. Çakışma kodu ve --diagnostics ile yalnız yerel yol gösterilir. Birleştirme satır temellidir, aynı satırdaki bağımsız düzenlemeler de elle çözülür. Tam yer tutucular, ayar stubları ve kırpılmış proje dosyaları kilitlidir; değişiklikleri reddedilir. Tam kaynak bütünlüğü ve gizlilik elle incelenmelidir. Gerçek projede başarılı dış paylaşım veya derleme bu sürüm tarafından garanti edilmez.
+Snapshot modu ayrı bir yerel inceleme klasörü oluşturur. Asıl kaynak değişmez. Orijinal kaynaktan güncel dosyaları kopyalar (Git metaverisi, bin, obj, .vs ve TFVC çalışma önbellekleri hariç), yalnızca onaylanan değişiklikleri uygular. İnceleme klasörü gerçek hassas içerik barındırır, paylaşmayın. Dosya silmeleri için ayrıca --allow-delete gerekir. Kaynakta ve dış kopyada aynı satır değişirse veya maskeleme uygulanan satır düzenlenirse işlem durur. Çakışma kodu ve --diagnostics ile yalnız yerel yol gösterilir. Birleştirme satır temellidir, aynı satırdaki bağımsız düzenlemeler de elle çözülür. Tam yer tutucular, ayar stubları ve kırpılmış proje dosyaları kilitlidir; değişiklikleri reddedilir. Maskeli satırın çift kopyası, belirsiz konumu veya sınırına eklenen yeni satır da reddedilebilir. Sorunu anonim kopyada düzeltin ve tekrar önizleme alın. Hassas değeri anonim kopyaya yazmayın. Tam kaynak bütünlüğü ve gizlilik elle incelenmelidir. Gerçek projede başarılı dış paylaşım veya derleme bu sürüm tarafından garanti edilmez.
