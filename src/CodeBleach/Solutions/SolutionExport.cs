@@ -7,19 +7,30 @@ namespace CodeBleach.Solutions;
 
 public static class SolutionExport
 {
-    const string Usage="codebleach <solution.slnx> [-o <new-directory>] [--rules <json>] [--root <source-root>] [--feed <local-directory>] [--gitleaks <executable>] [--state <private-directory>]";
+    const string Usage="codebleach <solution.slnx> [-o <new-directory>] [--rules <json>] [--root <source-root>] [--feed <local-directory> | --skip-local-nuget] [--gitleaks <executable>] [--state <private-directory>]";
     static readonly HashSet<string> FrameworkNames=new(StringComparer.OrdinalIgnoreCase)
         {"System","Microsoft","App","Client","Web","Api","Server","Shared","Tests","Solution","Core","Common","Library","Test","Services","Domain","Data","Program","Application","Infrastructure","Blazor","Model","Models","Service","Project","Sample"};
 
     public static int Run(string[] args)
     {
         if (args is ["--help"] or ["-h"]) { Console.WriteLine(Usage); return 0; }
-        if (args.Length<1 || args.Length%2!=1) { Console.Error.WriteLine(Usage); return 2; }
+        if (args.Length<1) { Console.Error.WriteLine(Usage); return 2; }
         string? output=null,root=null,rulesPath=null,state=null;
         string? scanner=Environment.GetEnvironmentVariable("CODEBLEACH_GITLEAKS");
         var feeds=new List<string>();
-        for (int i=1;i<args.Length;i+=2)
+        bool skipLocalNuget=false;
+        for (int i=1;i<args.Length;i++)
         {
+            if (args[i]=="--skip-local-nuget")
+            {
+                skipLocalNuget=true;
+                continue;
+            }
+            if (i+1>=args.Length || args[i+1]=="--skip-local-nuget")
+            {
+                Console.Error.WriteLine(Usage);
+                return 2;
+            }
             switch (args[i])
             {
                 case "-o" or "--output": output=args[i+1]; break;
@@ -30,6 +41,12 @@ public static class SolutionExport
                 case "--gitleaks": scanner=args[i+1]; break;
                 default: Console.Error.WriteLine(Usage); return 2;
             }
+            i++;
+        }
+        if (skipLocalNuget && feeds.Count!=0)
+        {
+            Console.Error.WriteLine("Remove --feed when using --skip-local-nuget.");
+            return 2;
         }
         using var stop=new CancellationTokenSource();
         void Cancel(object? sender,ConsoleCancelEventArgs e) { e.Cancel=true; stop.Cancel(); }
@@ -66,7 +83,7 @@ public static class SolutionExport
                 return 2;
             }
             step="solution references";
-            var graph=new SolutionGraph(args[0],root);
+            var graph=new SolutionGraph(args[0],root,skipLocalNuget);
             Inventory.Separate(graph.Root,destination);
             foreach (var feed in feeds)
             {
@@ -190,7 +207,7 @@ public static class SolutionExport
                     var disk=Directory.GetFiles(stage,"*",SearchOption.AllDirectories);
                     if (disk.Length!=hashes.Count || disk.Any(p=>!hashes.TryGetValue(p,out var hash) ||
                         Ledger.Hash(File.ReadAllBytes(p))!=hash)) throw new InvalidDataException();
-                    var check=new SolutionGraph(Inventory.Resolve(stage,mask.Encode(graph.Entry)),stage);
+                    var check=new SolutionGraph(Inventory.Resolve(stage,mask.Encode(graph.Entry)),stage,skipLocalNuget);
                     if (check.Projects.Count!=graph.Projects.Count) throw new InvalidDataException();
                     if (state!=null)
                     {
@@ -211,6 +228,7 @@ public static class SolutionExport
                 throw;
             }
             finally { if (Directory.Exists(stageRoot)) Directory.Delete(stageRoot,true); }
+            if (skipLocalNuget) Console.WriteLine("Source review only. NuGet resolution skipped. Check private package names before sharing. Restore may require extra packages.");
             if (saved) Console.WriteLine("Protected solution session saved. Use solution-import --help for review.");
             if (output==null) Console.WriteLine($"Output directory next to source root: {Path.GetFileName(destination)}");
             Console.WriteLine($"Local review copy: {graph.Projects.Count} projects, {masked.Length} source files, {packages.Selected.Count} local packages. Review before sharing.");

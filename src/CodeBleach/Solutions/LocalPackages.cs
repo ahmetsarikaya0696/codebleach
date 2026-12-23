@@ -52,6 +52,7 @@ public sealed class LocalPackages
     public LocalPackages(SolutionGraph graph,CancellationToken ct=default)
     {
         feeds=graph.Feeds;
+        if (graph.SkipLocalNuget) return;
         foreach (var folder in new[] {"packages","nupkgs","local-packages","LocalNuGet",".nuget/packages"})
         {
             var path=Path.Combine(graph.Root,folder);
