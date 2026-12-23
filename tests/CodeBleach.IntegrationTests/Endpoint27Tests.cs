@@ -6,6 +6,10 @@ public partial class PilotTests
     [Theory]
     [InlineData("string[] hosts = [\"192.0.2.1\", \"edge.test\"];")]
     [InlineData("string[] hosts; hosts = [\"192.0.2.1\", \"edge.test\"];")]
+    [InlineData("List<string> hosts = [\"192.0.2.1\", \"edge.test\"];")]
+    [InlineData("HashSet<string> hosts = [\"192.0.2.1\", \"edge.test\"];")]
+    [InlineData("IReadOnlyList<string> hosts = [\"192.0.2.1\", \"edge.test\"];")]
+    [InlineData("System.Action<C> setup = options => options.Hosts = [\"192.0.2.1\", \"edge.test\"];")]
     [InlineData("string[] hosts; hosts = new[] { \"192.0.2.1\", \"edge.test\" };")]
     [InlineData("var hosts = new List<string> { \"192.0.2.1\", \"edge.test\" };")]
     [InlineData("HashSet<string> hosts = new() { \"192.0.2.1\", \"edge.test\" };")]
@@ -14,7 +18,7 @@ public partial class PilotTests
     [InlineData("var hosts = new HashSet<string>(); hosts.UnionWith([\"192.0.2.1\", \"edge.test\"]);")]
     public void Pilot27ReplacesAllStaticEndpointsInIndependentCollections(string body)
     {
-        var file=new Item("Host.cs","text","using System.Collections.Generic; class C { void Run() { "+body+" } }");
+        var file=new Item("Host.cs","text","using System.Collections.Generic; class C { string[] Hosts {get;set;} void Run() { "+body+" } }");
         var masked=file with { Text=SourceRedaction.Apply(file,default,true) };
         Assert.Equal(file.Text.Replace("192.0.2.1","[::]").Replace("edge.test","redacted.invalid"),masked.Text);
         Assert.DoesNotContain(Scanner.Scan(masked,1,[]),f=>f.Severity=="block");
@@ -42,6 +46,8 @@ public partial class PilotTests
     [InlineData("string[] hosts = [\"edge.test\", root + \"Canary\"];")]
     [InlineData("var hosts = new System.Collections.Generic.List<string> { \"edge.test\", \"Canary\" };")]
     [InlineData("var hosts = new Builder { \"edge.test\" };")]
+    [InlineData("Unknown hosts = [\"edge.test\"];")]
+    [InlineData("object[] hosts = [\"edge.test\"];")]
     [InlineData("string[] hosts; System.Func<string[]> deferred = () => hosts = [\"edge.test\"];")]
     [InlineData("var url = Compose([\"edge.test\"], \"Canary\");")]
     [InlineData("var url = string.Concat([\"edge.test\", \"other.test\"]);")]
@@ -55,6 +61,22 @@ public partial class PilotTests
     {
         var file=new Item("Worker.cs","text","class C { static System.UriKind Absolute; void Run(System.Uri root, string[] more) { "+statement+" } }");
         var masked=file with {Text=SourceRedaction.Apply(file,default,true)};
+        Assert.Contains(Scanner.Scan(masked,1,[]),f=>f.Rule=="endpoint" && f.Severity=="block");
+    }
+
+    [Fact]
+    public void Pilot27CollectionExpressionRejectsCustomBuilderHidingAdd()
+    {
+        var file=new Item("Worker.cs","text","""
+            using System.Collections.Generic;
+            class Builder : List<string>
+            {
+                public new void Add(string host) => base.Add(host + "/Canary");
+            }
+            class C { Builder hosts = ["edge.test"]; }
+            """);
+        var masked=file with {Text=SourceRedaction.Apply(file,default,true)};
+        Assert.Contains("edge.test",masked.Text);
         Assert.Contains(Scanner.Scan(masked,1,[]),f=>f.Rule=="endpoint" && f.Severity=="block");
     }
 

@@ -53,10 +53,19 @@ internal static class EndpointExpressions
     }
 
     static bool TrustedStrings(ITypeSymbol? type,Type definition) =>
-        type is INamedTypeSymbol { TypeArguments:[{SpecialType:SpecialType.System_String}] } named &&
+        type is INamedTypeSymbol { TypeKind:not TypeKind.Error, TypeArguments:[{SpecialType:SpecialType.System_String}] } named &&
         named.Locations.Any(l=>l.IsInMetadata) &&
         named.ContainingAssembly.Identity.Name==definition.Assembly.GetName().Name &&
         named.MetadataName==definition.Name && named.ContainingNamespace.ToDisplayString()==definition.Namespace;
+
+    // Collection expressions can invoke a user-defined builder or a hidden Add.
+    // Require the target itself to be a known string collection, never just a base class.
+    static bool TrustedCollectionTarget(ITypeSymbol? type) =>
+        type is IArrayTypeSymbol { IsSZArray:true, ElementType.SpecialType:SpecialType.System_String } ||
+        TrustedStrings(type,typeof(List<>)) || TrustedStrings(type,typeof(HashSet<>)) ||
+        TrustedStrings(type,typeof(IEnumerable<>)) || TrustedStrings(type,typeof(ICollection<>)) ||
+        TrustedStrings(type,typeof(IList<>)) || TrustedStrings(type,typeof(IReadOnlyCollection<>)) ||
+        TrustedStrings(type,typeof(IReadOnlyList<>));
 
     static bool IndependentMethodArgument(ArgumentSyntax argument,BaseArgumentListSyntax args,SemanticModel? projectModel)
     {
@@ -123,6 +132,7 @@ internal static class EndpointExpressions
         if (group.ContainsDiagnostics || group.ContainsDirectives || group.ContainsSkippedText) return false;
         if (group is CollectionExpressionSyntax modern)
             return modern.Elements.Count<=4096 && CollectionSink(modern,projectModel) &&
+                TrustedCollectionTarget(Bound(modern.SyntaxTree,projectModel).GetTypeInfo(modern).ConvertedType) &&
                 modern.Elements.All(e=>e is ExpressionElementSyntax item && AddressLiteral(item.Expression));
         if (group is not InitializerExpressionSyntax init || init.Expressions.Count>4096) return false;
         if (init.IsKind(SyntaxKind.ArrayInitializerExpression))
