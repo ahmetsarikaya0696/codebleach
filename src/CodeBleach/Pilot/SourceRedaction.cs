@@ -42,7 +42,7 @@ internal static class SourceRedaction
         return Scanner.Sensitive.Matches(prefix).Any(m=>m.Groups["assignment"].Success && m.Index+m.Length==prefix.Length);
     }
 
-    static string CSharp(Item file,CancellationToken ct,bool contextual=false,SolutionSymbols? symbols=null)
+    static string CSharp(Item file,CancellationToken ct,bool contextual=false,SolutionSymbols? symbols=null,Dictionary<string,ExpressionSlot[]>? slots=null)
     {
         string text=file.Text;
         var source=SourceText.From(text);
@@ -62,6 +62,11 @@ internal static class SourceRedaction
                 edits.Add(new(literal.Span,"\"\""));
                 continue;
             }
+            if (contextual && symbols?.SensitiveConstant(root.SyntaxTree,literal.Span)==true)
+            {
+                if (!edits.Any(edit=>edit.Span.Contains(literal.Span))) edits.Add(new(literal.Span,"\"\""));
+                continue;
+            }
             if (literal.Ancestors().Any(n=>n is BinaryExpressionSyntax or InterpolationSyntax) &&
                 !(contextual && EndpointExpressions.IndependentComparison(literal))) continue;
             bool sensitive=symbols?.SensitiveConstant(root.SyntaxTree,literal.Span)==true || Scanner.HasSensitiveTarget(literal) || Assignment(text,literal.SpanStart) ||
@@ -75,7 +80,7 @@ internal static class SourceRedaction
                 var blocked=Scanner.Scan(new Item("literal.txt","text",literal.Token.ValueText),0,[])
                     .FirstOrDefault(f=>f.Severity=="block");
                 if (blocked!=null)
-                    edits.Add(new(literal.Span,blocked.Rule=="endpoint" ? EndpointExpressions.Placeholder : "\"\""));
+                    edits.Add(new(literal.Span,blocked.Rule=="endpoint" ? EndpointExpressions.StandIn(literal.Token.ValueText) : "\"\""));
             }
         }
         foreach (var value in root.DescendantNodes().OfType<InterpolatedStringExpressionSyntax>())
@@ -100,7 +105,25 @@ internal static class SourceRedaction
             var cleaned=Contacts(contextual ? ReviewEndpoints.Comment(comment) : comment);
             if (comment!=cleaned) edits.Add(new(trivia.FullSpan,cleaned));
         }
-        return source.WithChanges(edits.OrderBy(e=>e.Span.Start)).ToString();
+        if (slots!=null && contextual && symbols?.Bind(file) is {} bound)
+        {
+            var isolated=ExpressionIsolation.Collect(bound,root,ct);
+            if (isolated.Length>0)
+            {
+                foreach (var slot in isolated)
+                {
+                    var span=new TextSpan(slot.Start,slot.Length);
+                    edits.RemoveAll(e=>span.Contains(e.Span));
+                    edits.Add(new(span,slot.Marker));
+                }
+                slots.Add(file.Path,isolated);
+            }
+        }
+        var ordered=edits.OrderBy(e=>e.Span.Start).ThenByDescending(e=>e.Span.Length).ToArray();
+        var distinct=new List<TextChange>();
+        foreach (var edit in ordered)
+            if (distinct.Count==0 || !distinct[^1].Span.Contains(edit.Span)) distinct.Add(edit);
+        return source.WithChanges(distinct).ToString();
     }
 
     static string Contacts(string text)=>
@@ -113,14 +136,14 @@ internal static class SourceRedaction
         ^(?<key>[ \t]*\$(?:server|connectionString|password|token)[ \t]*=[ \t]*)(?<q>["'])(?:[^"'$\r\n`]*?)\k<q>(?=[ \t]*;?[ \t]*\r?$)
         """,RegexOptions.Multiline|RegexOptions.CultureInvariant|RegexOptions.IgnoreCase,TimeSpan.FromSeconds(1));
 
-    internal static string Apply(Item file,CancellationToken ct,bool contextual=false,SolutionSymbols? symbols=null)
+    internal static string Apply(Item file,CancellationToken ct,bool contextual=false,SolutionSymbols? symbols=null,Dictionary<string,ExpressionSlot[]>? slots=null)
     {
         string text=file.Text;
         var ext=Path.GetExtension(file.Path).ToLowerInvariant();
         if (ext is not (".cs" or ".ps1" or ".js" or ".ts" or ".cshtml" or ".razor" or ".json" or ".txt" or ".md" or ".html" or ".hbs" or ".handlebars" or ".scss" or ".css"))
             return text;
         if (text.Contains("PRIVATE KEY",StringComparison.OrdinalIgnoreCase)) return text;
-        if (contextual && ext==".cs") return CSharp(file,ct,true,symbols);
+        if (contextual && ext==".cs") return CSharp(file,ct,true,symbols,slots);
         if (contextual && ext is ".razor" or ".cshtml")
             text=RazorRedaction.Apply(file,ct);
         else if (ext!=".ps1" && text.Contains("://",StringComparison.Ordinal))

@@ -10,6 +10,7 @@ namespace CodeBleach.Pilot;
 
 public record Finding(int File, int Line, string Rule, string Severity)
 {
+    internal string? SyntaxContext {get;init;}
     internal string? Shape { get; init; }
     internal string? Category { get; init; }
 }
@@ -49,6 +50,11 @@ public static class Scanner
     static readonly Regex IndirectAssignment = Pattern($$$"""
         (?:{{{SensitiveName}}})\b["']?(?:[ \t]*[\r\n]\s*[:=]|\s*\]\s*=|\s*\{(?:\s*(?:(?:private|protected|internal)\s+)?(?:get|set|init)\s*;){1,2}\s*\}\s*=)
         """);
+    // Match the entire namespace declaration value, never a URL prefix.
+    static readonly Regex PublicNamespace=new("""
+        (\sxmlns(?::[A-Za-z_][\w.-]*)?\s*=\s*(["']))http://www\.w3\.org/(?:2000/svg|1999/xlink|1999/xhtml|2001/XMLSchema(?:-instance)?)\2
+        """,RegexOptions.CultureInvariant,TimeSpan.FromSeconds(1));
+
     static readonly Regex Address = Pattern("""
         (?:https?|ftp|wss?)://|\\\\[^\\]|\b[a-z]:[\\/]|(?:\d{1,3}\.){3}\d{1,3}|:\d{2,5}\b|(?:[\w-]+\.)+(?:com|net|org|tr|io|dev|local|internal|test|gov|edu|corp|lan|cloud|app|co|biz|info)\b|(?:^|[\s"=])/(?:home|users|var|opt)/
         """);
@@ -229,6 +235,13 @@ public static class Scanner
                 return text;
             }
             var text=Decode(raw);
+            string? Context(Match match)
+            {
+                if (extension!=".cs" || !sourceLine || raw!=text) return null;
+                var token=syntax.Value.GetRoot().FindToken(offset+match.Index);
+                if (!token.Span.Contains(offset+match.Index)) return "trivia";
+                return string.Join("/",token.Parent?.AncestorsAndSelf().Take(4).Select(n=>n.Kind().ToString()) ?? []);
+            }
             if (names.Any(n => ContainsName(text,n))) yield return new(number,line,"dictionary","block");
             foreach (Match hit in Sensitive.Matches(text))
             {
@@ -245,6 +258,7 @@ public static class Scanner
                 }
                 yield return new(number,line,"personal-or-secret","block")
                 {
+                    SyntaxContext=Context(hit),
                     Shape=line==0 ? "path" : MatchShape.Describe(hit,text,sourceLine && text==raw,offset,
                         extension==".cs" ? syntax : null),
                     Category=hit.Groups["assignment"].Value.ToLowerInvariant() switch
@@ -260,7 +274,6 @@ public static class Scanner
                         _ => "credential-assignment"
                     }
                 };
-                break;
             }
             // A project suffix such as Product.App.csproj is not a network destination.
             var addressInput=sourceLine && packageLines!=null && packageLines[line-1]!=raw
@@ -300,6 +313,8 @@ public static class Scanner
                     addressText=Regex.Replace(addressText,@"\bSystem\.(?:Net|IO)\b",m=>
                         razor.Value.Qualifiers.Contains((offset+m.Index,m.Length)) ? "Framework" : m.Value);
                 }
+                if (extension is ".xml" or ".config" or ".csproj" or ".props" or ".targets" or ".razor" or ".cshtml" or ".html")
+                    addressText=PublicNamespace.Replace(addressText,"$1Schema$2");
                 switch (Path.GetExtension(file.Path).ToLowerInvariant())
                 {
                     case ".cs": case ".razor": case ".cshtml":
@@ -315,8 +330,7 @@ public static class Scanner
             }
             var addressView=Regex.Replace(addressText, @"https?:\/\/[a-z0-9-]+\.invalid(?=[\/\s""']|$)", "local")
                 .Replace("Microsoft.NET.Test.Sdk","TestSdk").Replace("Microsoft.NET.Sdk","DotNetSdk");
-            var address=Address.Match(addressView);
-            if (address.Success)
+            foreach (Match address in Address.Matches(addressView))
             {
                 var context=line==0 ? "path" : !sourceLine || text!=raw ? "decoded" :
                     text.Contains("<PackageReference",StringComparison.Ordinal) ? "package-line" :
@@ -328,7 +342,7 @@ public static class Scanner
                     address.Value.All(c=>char.IsDigit(c) || c=='.') ? "ipv4-like" : "hostname";
                 if (extension==".cs" && sourceLine && raw==addressView)
                     context=MatchShape.Describe(address,raw,true,offset,syntax);
-                yield return new(number,line,"endpoint","block") { Shape=context+"-"+kind };
+                yield return new(number,line,"endpoint","block") { Shape=context+"-"+kind, SyntaxContext=raw==addressView ? Context(address) : null };
             }
             if (Review.IsMatch(text)) yield return new(number,line,"context","review");
         }
@@ -350,7 +364,6 @@ public static class Scanner
                     razor.Value.RuntimeOperators.Contains(extra.Index+extra.Length-1)) continue;
                 yield return new(number,file.Text.AsSpan(0,extra.Index).Count('\n')+1,"personal-or-secret","block")
                     { Shape="indirect-assignment", Category="credential-assignment" };
-                break;
             }
         }
         if (file.Path.EndsWith(".json",StringComparison.OrdinalIgnoreCase) && file.Text.Contains('\\'))

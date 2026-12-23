@@ -11,6 +11,18 @@ internal static class EndpointExpressions
 {
     internal const string Placeholder="\"https://redacted.invalid/\"";
 
+    internal static string StandIn(string value)
+    {
+        if (value.StartsWith('/') || value.StartsWith(@"\\") ||
+            value.Length>2 && char.IsLetter(value[0]) && value[1]==':') return "\"./REDACTED_PATH\"";
+        if (value.StartsWith(':') && value[1..].All(char.IsAsciiDigit)) return "\":0\"";
+        if (value.Count(c=>c=='.')==3 && value.All(c=>char.IsAsciiDigit(c) || c=='.'))
+            return "\"[::]\"";
+        if (value.Contains('.') && value.All(c=>char.IsAsciiLetterOrDigit(c) || c is '-' or '.'))
+            return "\"redacted.invalid\"";
+        return Placeholder;
+    }
+
     internal static bool IsAddress(string text) =>
         Scanner.Scan(new("literal.txt","text",text),0,[]).Any(f=>f.Rule=="endpoint");
 

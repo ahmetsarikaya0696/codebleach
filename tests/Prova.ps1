@@ -18,6 +18,8 @@ $sln = Join-Path $src 'Acme.slnx'
 $project = '<Project><PropertyGroup><Company>FixtureCompany</Company><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>'
 [IO.File]::WriteAllText("$src\Web.csproj",$project)
 [IO.File]::WriteAllText("$src\Page.razor",'<a href="host.test/Probe">Label</a><p>Use node.test:8123/Canary here</p>')
+$flow = 'using Microsoft.Extensions.Configuration; class Flow { void Run(IConfiguration cfg) { var password = cfg["CanaryKey"]; int limit = 20; } }'
+[IO.File]::WriteAllText("$src\Flow.cs",$flow)
 $original = "class Worker {`n string password = `"PrivateExample`"; int Value => 1; string Label = `"`";`n int Local => 2;`n}"
 [IO.File]::WriteAllText("$src\Worker.cs",$original)
 [IO.File]::WriteAllText("$src\Types.cs",'namespace Acme.App; public class Service {}')
@@ -29,13 +31,16 @@ if ($LASTEXITCODE) { throw 'Test ciktisi uretilemedi' }
 if (Test-Path "$src\.git") { throw 'Git snapshot testi basarisiz' }
 $locked = @(& $cli solution-import $src $state $copy --list-locked)
 if ($LASTEXITCODE -or $locked -notcontains '"Blocked.cs"' -or $locked -contains '"Worker.cs"' -or $locked -contains '"Registry.cs"' -or $locked -contains '"Types.cs"') { throw 'Kilit denetimi basarisiz' }
+$cleanFlow = [IO.File]::ReadAllText("$copy\Flow.cs")
+if ($cleanFlow.Contains('CanaryKey') -or -not $cleanFlow.Contains('/*CB26_')) { throw 'Ifade izole edilmedi' }
 $masked = [IO.File]::ReadAllText("$copy\Worker.cs")
 if ($masked.Contains('PrivateExample') -or -not $masked.Contains('password = ""')) { throw 'Maskeleme basarisiz' }
 $json = & $cli solution-import $src $state $copy --readiness --diagnostics
 if ($LASTEXITCODE) { throw 'Gelistirme raporu alinamadi' }
 $report = $json | ConvertFrom-Json
-if ($report.format -ne 5 -or $report.buildVerified -or -not $report.requiresDryRun -or
+if ($report.format -ne 6 -or $report.buildVerified -or -not $report.requiresDryRun -or
     $report.files.mode -notcontains 'package-reference-only' -or
+    $report.files.mode -notcontains 'protected-expressions' -or
     $report.files.mode -notcontains 'protected-values' -or
     $report.files.mode -notcontains 'protected-lines') { throw 'Korumali duzenleme modlari eksik' }
 $blockedEntry = $report.files | Where-Object { $_.maskedPath -eq 'Blocked.cs' }
@@ -46,7 +51,7 @@ $cleanPage = [IO.File]::ReadAllText("$copy\Page.razor")
 if ($cleanPage.Contains('Canary') -or -not $cleanPage.Contains('REDACTED_ENDPOINT') -or $cleanPage.Contains('Probe') -or -not $cleanPage.Contains('redacted.invalid')) { throw 'Razor temizlenmedi' }
 $marker = Join-Path $copy 'CodeBleach.Session.json'
 $originalMarker = [IO.File]::ReadAllBytes($marker)
-Write-Host 'Beklenen ret 1/2 - degistirilen oturum kimligi'
+Write-Host 'Beklenen ret 1/3 - degistirilen oturum kimligi'
 try {
     [IO.File]::WriteAllText($marker,'{}')
     & $cli solution-import $src $state $copy --dry-run
@@ -57,6 +62,7 @@ try {
 # Different directory simulates transfer; return to exactly the original output path.
 Move-Item -LiteralPath $copy -Destination $usb
 [IO.File]::WriteAllText("$usb\Worker.cs",$masked.Replace('Value => 1','Value => 9'))
+[IO.File]::WriteAllText("$usb\Flow.cs",$cleanFlow.Replace('limit = 20','limit = 30'))
 $package = '<ItemGroup><PackageReference Include="Widgets" Version="1.0.0" /></ItemGroup>'
 [IO.File]::WriteAllText("$usb\Web.csproj",$cleanProject.Replace('</Project>', $package + '</Project>'))
 [IO.File]::WriteAllText("$usb\New.cs",'class New {}')
@@ -67,6 +73,7 @@ if ($LASTEXITCODE -or $preview[-1] -notmatch '^[A-F0-9]{64}$') { throw 'Onizleme
 $digest = $preview[-1]
 & $cli solution-import $src $state $copy --approve $digest $review --diagnostics
 if ($LASTEXITCODE) { throw 'Geri donus basarisiz' }
+if ([IO.File]::ReadAllText("$review\Flow.cs") -cne $flow.Replace('limit = 20','limit = 30')) { throw 'Ifade geri donmedi' }
 $expected = $original.Replace('Local => 2','Local => 7').Replace('Value => 1','Value => 9')
 if ([IO.File]::ReadAllText("$review\Worker.cs") -cne $expected) { throw 'Birlestirme basarisiz' }
 if ([IO.File]::ReadAllText("$src\Worker.cs") -cne $original.Replace('Local => 2','Local => 7')) { throw 'Kaynak degisti' }
@@ -77,7 +84,7 @@ foreach ($name in 'Blocked.cs','Asset.xyz','Page.razor','Types.cs','Registry.cs'
     if ((Get-FileHash "$src\$name").Hash -ne (Get-FileHash "$review\$name").Hash) { throw 'Orijinal dosya farkli' }
 }
 if (-not (Test-Path "$review\New.cs")) { throw 'Yeni dosya eksik' }
-Write-Host 'Beklenen ret 2/2 - maskelenmis satira mudahale'
+Write-Host 'Beklenen ret 2/3 - maskelenmis satira mudahale'
 $changedWorker = [IO.File]::ReadAllText("$copy\Worker.cs")
 try {
     [IO.File]::WriteAllText("$copy\Worker.cs",$changedWorker.Replace('password = ""','password = null'))
@@ -85,6 +92,15 @@ try {
     if ($LASTEXITCODE -ne 1) { throw 'Korumali satir degisikligi reddedilmedi' }
 } finally {
     [IO.File]::WriteAllText("$copy\Worker.cs",$changedWorker)
+}
+Write-Host 'Beklenen ret 3/3 - ifade isareti degistirildi'
+$changedFlow = [IO.File]::ReadAllText("$copy\Flow.cs")
+try {
+    [IO.File]::WriteAllText("$copy\Flow.cs",$changedFlow.Replace('CB26_', 'Moved_'))
+    & $cli solution-import $src $state $copy --dry-run
+    if ($LASTEXITCODE -ne 1) { throw 'Ifade degisikligi reddedilmedi' }
+} finally {
+    [IO.File]::WriteAllText("$copy\Flow.cs",$changedFlow)
 }
 $rechecked = @(& $cli solution-import $src $state $copy --dry-run)
 if ($LASTEXITCODE -or $rechecked[-1] -cne $digest) { throw 'Tekrar dogrulama basarisiz' }

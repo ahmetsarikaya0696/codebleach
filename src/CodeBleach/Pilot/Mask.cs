@@ -105,9 +105,22 @@ public sealed class Mask
         {
             throw Fail("ALIAS_CONFLICT");
         }
+        void Explain(string path,Finding first,string phase,Item candidate,SolutionSymbols context)
+        {
+            if (omissionDetail==null) return;
+            omissionDetail(path,first,phase);
+            bool skipped=false;
+            foreach (var f in Scanner.Scan(candidate,0,phase=="before-name-mapping" ? [] : [..rules.Names,..rules.Targets.Keys],context)
+                .Where(f=>f.Severity=="block").Take(257))
+            {
+                ct.ThrowIfCancellationRequested();
+                if (!skipped && f==first) { skipped=true; continue; }
+                omissionDetail(path,f,phase);
+            }
+        }
         var originalsContext=new SolutionSymbols(selected.Values,ct);
         var encodedCandidates=new List<Item>();
-        foreach (var item in selected.Values.Where(i=>i.Decision=="text" && i.Path.EndsWith(".cs",StringComparison.OrdinalIgnoreCase)))
+        foreach (var item in selected.Values.Where(i=>i.Decision=="text" && Path.GetExtension(i.Path).ToLowerInvariant() is ".cs" or ".csproj"))
         {
             ct.ThrowIfCancellationRequested();
             try { encodedCandidates.Add(item with {Path=mask.Encode(item.Path),Text=mask.Encode(item.Text)}); }
@@ -128,7 +141,7 @@ public sealed class Mask
             var hit=Scanner.Scan(item,0,[],originalsContext).FirstOrDefault(f=>f.Rule=="personal-or-secret");
             if (placeholder!=null && hit is { Line: >0 })
             {
-                omissionDetail?.Invoke(item.Path,hit,"before-name-mapping");
+                Explain(item.Path,hit,"before-name-mapping",item,originalsContext);
                 stubBlocked!(hit.Category ?? hit.Rule,item.Path);
                 item=item with { Text=placeholder };
                 omitted=true;
@@ -171,7 +184,7 @@ public sealed class Mask
                     .FirstOrDefault(f=>f.Severity=="block");
                 if (remaining is {Line: >0})
                 {
-                    omissionDetail?.Invoke(item.Path,remaining,"after-name-mapping");
+                    Explain(item.Path,remaining,"after-name-mapping",changed,maskedContext);
                     stubBlocked!(remaining.Category ?? remaining.Rule,item.Path);
                     changed=changed with {Text=placeholder};
                     omitted=true;
@@ -198,7 +211,7 @@ public sealed class Mask
                     var finding=Scanner.Scan(item,0,[..rules.Names,..rules.Targets.Keys],finalContext)
                         .FirstOrDefault(f=>f.Severity=="block");
                     if (finding is not {Line:>0} || ReviewPlaceholder(item.Path) is not string text) continue;
-                    omissionDetail?.Invoke(stamps[i].Path,finding,"candidate-rebind");
+                    Explain(stamps[i].Path,finding,"candidate-rebind",item,finalContext);
                     stubBlocked(finding.Category ?? finding.Rule,stamps[i].Path);
                     result[i]=item with {Text=text};
                     stamps[i]=stamps[i] with {Synthetic=true,ExportHash=Ledger.Hash(result[i].Bytes)};
