@@ -7,7 +7,7 @@ namespace CodeBleach.Solutions;
 
 public static class SolutionExport
 {
-    const string Usage="codebleach <solution.slnx> [-o <new-directory>] [--rules <json>] [--root <source-root>] [--feed <local-directory> | --skip-local-nuget] [--gitleaks <executable>] [--state <private-directory>] [--diagnostics] [--auto-exclude] [--exclude <relative-path>]";
+    const string Usage="codebleach <solution.slnx> [-o <new-directory>] [--rules <json>] [--root <source-root>] [--feed <local-directory> | --skip-local-nuget] [--gitleaks <executable>] [--state <private-directory>] [--diagnostics] [--auto-exclude] [--list-excluded] [--exclude <relative-path>]";
     static readonly HashSet<string> FrameworkNames=new(StringComparer.OrdinalIgnoreCase)
         {"System","Microsoft","App","Client","Web","Api","Server","Shared","Tests","Solution","Core","Common","Library","Test","Services","Domain","Data","Program","Application","Infrastructure","Blazor","Model","Models","Service","Project","Sample"};
 
@@ -19,9 +19,10 @@ public static class SolutionExport
         string? scanner=Environment.GetEnvironmentVariable("CODEBLEACH_GITLEAKS");
         var feeds=new List<string>();
         var exclude=new List<string>();
-        bool autoExclude=false,diagnostics=false,skipLocalNuget=false;
+        bool listExcluded=false,autoExclude=false,diagnostics=false,skipLocalNuget=false;
         for (int i=1;i<args.Length;i++)
         {
+            if (args[i]=="--list-excluded") { listExcluded=true; continue; }
             if (args[i]=="--auto-exclude") { autoExclude=true; continue; }
             if (args[i]=="--diagnostics") { diagnostics=true; continue; }
             if (args[i]=="--skip-local-nuget")
@@ -47,6 +48,7 @@ public static class SolutionExport
             }
             i++;
         }
+        if (listExcluded && !autoExclude) { Console.Error.WriteLine(Usage); return 2; }
         if ((autoExclude || exclude.Count>0) && (!skipLocalNuget || state!=null))
         {
             Console.Error.WriteLine("Exclusions require --skip-local-nuget and cannot be combined with --state.");
@@ -128,7 +130,7 @@ public static class SolutionExport
             void Skipped(string category,string path)
             {
                 counts[category]=counts.GetValueOrDefault(category)+1;
-                if (diagnostics) Console.Error.WriteLine($"Excluded {category} (local only): {JsonSerializer.Serialize(path)}");
+                if (listExcluded) Console.Error.WriteLine($"Excluded {category} (local only): {JsonSerializer.Serialize(path)}");
             }
             List<Item> files;
             try
@@ -188,7 +190,23 @@ public static class SolutionExport
                 files[i]=file with {Text=document.ToString(SaveOptions.DisableFormatting)};
             }
             step="source masking";
-            var (book,masked)=Mask.Prepare(graph.Root,head,rules,files,ct);
+            var failures=new SortedDictionary<string,int>();
+            void Block(string reason,string? path,int line)
+            {
+                failures[reason]=failures.GetValueOrDefault(reason)+1;
+                if (diagnostics && path!=null)
+                    Console.Error.WriteLine($"Blocked {reason} (local only): {JsonSerializer.Serialize(path)}"+
+                        (line>0 ? $" line {line}" : ""));
+            }
+            void Summary()
+            {
+                if (failures.Count>0)
+                    Console.Error.WriteLine("Blocked: "+string.Join(", ",failures.Select(p=>$"{p.Key}={p.Value}")));
+            }
+            Ledger book;
+            Item[] masked;
+            try { (book,masked)=Mask.Prepare(graph.Root,head,rules,files,ct,Block); }
+            finally { Summary(); }
             var mask=new Mask(book.Map);
             if (packages.PublicIds.Any(id=>mask.Encode(id)!=id)) throw new InvalidDataException();
             string stageRoot=Path.Combine(parent,".cb-"+Guid.NewGuid().ToString("N"));
@@ -199,7 +217,8 @@ public static class SolutionExport
                 Inventory.Stage(graph.Root,stageRoot,destination,masked,stage=>
                 {
                     step="source audit";
-                    Transfer.Check(stage,book,rules,ct);
+                    try { Transfer.Check(stage,book,rules,ct,Block); }
+                    finally { Summary(); }
                     step="local package masking";
                     var local=Path.Combine(stage,"_local");
                     if (Directory.Exists(local)) throw new InvalidDataException();
