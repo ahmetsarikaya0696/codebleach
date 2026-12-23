@@ -19,6 +19,12 @@ Kaynağa dokunmadan C:\Dev altında CodeBleach- ile başlayan yeni bir klasör o
 
     {"Names":["Acme","OldName"],"Targets":{"acme.test":"node.invalid"}}
 
+## NuGet çözümlemesini atlayarak kaynak inceleme
+
+    codebleach 'C:\Dev\Acme\Acme.slnx' --skip-local-nuget --rules 'C:\Tools\rules.json' -o 'D:\Review\Kaynak'
+
+Bu modda --feed kullanmayın. Restore gerekmez. Araç NuGet.Config kaynaklarını, paket önbelleğini ve project.assets.json dosyalarını okumaz. Paket arşivi üretmez. Çıktıda yalnızca boş yerel kaynak etkin olur. Proje başvuruları ve normal maskeleme kuralları korunur. Özel paket isimleri otomatik keşfedilmediğinden paylaşmadan önce kontrol edin ve gerekirse Names listesine ekleyin. Derleme için eksik paketleri ayrıca sağlamanız gerekebilir.
+
 ## Windows üzerinde değişiklikleri geri alma
 
 Yeni bir dışa aktarmada --state kullanın. Daha önce tek yönlü üretilmiş kopyalar için sonradan eşleştirme yapılamaz. Bu seçenek temiz bir Git çalışma ağacı ve Windows kullanıcı hesabına bağlı DPAPI gerektirir. Windows kabulü henüz tamamlanmadı. İlk denemeyi sentetik bir repoda yapın.

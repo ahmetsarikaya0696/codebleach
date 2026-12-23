@@ -32,8 +32,11 @@ public sealed class SolutionGraph
         return XDocument.Load(reader,LoadOptions.PreserveWhitespace);
     }
 
-    public SolutionGraph(string solution,string? root = null)
+    internal bool SkipLocalNuget { get; }
+
+    public SolutionGraph(string solution,string? root = null,bool skipLocalNuget=false)
     {
+        SkipLocalNuget=skipLocalNuget;
         solution = Path.GetFullPath(solution);
         Root = Inventory.Root(root ?? Path.GetDirectoryName(solution)!);
         if (!solution.EndsWith(".slnx",StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException();
@@ -94,7 +97,7 @@ public sealed class SolutionGraph
             foreach (var file in Directory.EnumerateFiles(dir))
             {
                 var name=Path.GetFileName(file).ToLowerInvariant();
-                if (name=="nuget.config")
+                if (!SkipLocalNuget && name=="nuget.config")
                 {
                     var config=Require(file);
                     foreach (var source in Open(config).Descendants("packageSources").Elements("add"))
@@ -149,7 +152,7 @@ public sealed class SolutionGraph
             {
                 var value=Expand(e.Value.Trim());
                 props[tag]=value;
-                if (tag is "RestoreSources" or "RestoreAdditionalProjectSources")
+                if (!SkipLocalNuget && tag is ("RestoreSources" or "RestoreAdditionalProjectSources"))
                     foreach (var feed in value.Split(';',StringSplitOptions.RemoveEmptyEntries))
                         Feed(projectDir,Rebase(feed,projectDir));
             }
@@ -168,7 +171,7 @@ public sealed class SolutionGraph
                 foreach (var value in include.Split(';',StringSplitOptions.RemoveEmptyEntries))
                     Require(Relative(project,value));
             }
-            if (tag is not ("PackageReference" or "PackageVersion")) continue;
+            if (SkipLocalNuget || tag is not ("PackageReference" or "PackageVersion")) continue;
             string? version=(string?)e.Attribute("VersionOverride") ?? (string?)e.Attribute("Version")
                 ?? e.Elements().FirstOrDefault(v=>v.Name.LocalName=="Version")?.Value;
             if (version!=null) version=Expand(version);
@@ -191,6 +194,8 @@ public sealed class SolutionGraph
                 path.EndsWith(".snupkg",StringComparison.OrdinalIgnoreCase) ||
                 path.EndsWith(".slnx",StringComparison.OrdinalIgnoreCase) ||
                 path.EndsWith(".sln",StringComparison.OrdinalIgnoreCase)) return false;
+            if (SkipLocalNuget && directory && Path.GetFileName(path).ToLowerInvariant() is
+                "localnuget" or "local-packages" or "nupkgs") return false;
             if (directory && Feeds.Contains(Path.Combine(Root,path))) return false;
             if (directory && folders.Any(f=>path.StartsWith(f,StringComparison.OrdinalIgnoreCase)) &&
                 !folders.Contains(path+"/") && !File.GetAttributes(Path.Combine(Root,path)).HasFlag(FileAttributes.ReparsePoint) &&
