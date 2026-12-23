@@ -77,6 +77,36 @@ public static class Scanner
         return tokens;
     }
 
+    // Check only the operator that triggered the match. Never exempt an entire line,
+    // decoded string, comment, path or configuration entry.
+    static bool RuntimeAssignment(SyntaxTree tree,int position)
+    {
+        var op=tree.GetRoot().FindToken(position);
+        if (op.SpanStart!=position) return false;
+        ExpressionSyntax? value=op.Parent switch
+        {
+            EqualsValueClauseSyntax initializer => initializer.Value,
+            AssignmentExpressionSyntax assignment => assignment.Right,
+            BinaryExpressionSyntax comparison when comparison.IsKind(SyntaxKind.EqualsExpression) => comparison.Right,
+            NameColonSyntax { Parent: ArgumentSyntax argument } => argument.Expression,
+            _ => null
+        };
+        if (value==null || value.ContainsDiagnostics || value.IsMissing) return false;
+        if (value.IsKind(SyntaxKind.DefaultLiteralExpression) || value.IsKind(SyntaxKind.NullLiteralExpression)
+            || value is DefaultExpressionSyntax) return true;
+        if (value is AwaitExpressionSyntax awaited) value=awaited.Expression;
+        if (value is not (InvocationExpressionSyntax or MemberAccessExpressionSyntax or IdentifierNameSyntax
+            or ConditionalAccessExpressionSyntax)) return false;
+        if (value.DescendantNodesAndSelf().Any(n=>n is LiteralExpressionSyntax or InterpolatedStringExpressionSyntax))
+            return false;
+        return value is not IdentifierNameSyntax id ||
+            id.Identifier.ValueText.EndsWith("Token",StringComparison.OrdinalIgnoreCase) ||
+            id.Identifier.ValueText.Equals("password",StringComparison.OrdinalIgnoreCase);
+    }
+
+    static readonly Regex RazorDefault=Pattern(
+        @"\bCancellationToken\s+\w*token\s*=\s*default(?:\s*\(\s*CancellationToken\s*\))?\s*(?=[,);])");
+
     public static IEnumerable<Finding> Scan(Item file, int number, string[] names)
     {
         if (file.Decision != "text")
@@ -84,6 +114,9 @@ public static class Scanner
             yield return new(number, 0, file.Decision, file.Decision == "excluded" ? "info" : "block");
             yield break;
         }
+        var extension=Path.GetExtension(file.Path).ToLowerInvariant();
+        var syntax=new Lazy<SyntaxTree>(()=>CSharpSyntaxTree.ParseText(file.Text));
+        int offset=0;
         IEnumerable<Finding> Inspect(string raw, int line, bool sourceLine=false)
         {
             var text = raw;
@@ -94,7 +127,18 @@ public static class Scanner
                 text = decoded;
             }
             if (names.Any(n => ContainsName(text,n))) yield return new(number,line,"dictionary","block");
-            if (Sensitive.IsMatch(text)) yield return new(number,line,"personal-or-secret","block");
+            foreach (Match hit in Sensitive.Matches(text))
+            {
+                if (sourceLine && text==raw && hit.Value[^1] is '=' or ':')
+                {
+                    int op=hit.Index+hit.Length-1;
+                    if (extension==".cs" && RuntimeAssignment(syntax.Value,offset+op)) continue;
+                    if ((extension is ".razor" or ".cshtml") && text[op]=='=' &&
+                        RazorDefault.Matches(text).Any(m=>m.Index<=op && op<m.Index+m.Length)) continue;
+                }
+                yield return new(number,line,"personal-or-secret","block");
+                break;
+            }
             // A project suffix such as Product.App.csproj is not a network destination.
             var addressText = Regex.Replace(text, @"(?<=\w)\.App(?=\.csproj\b)", "_App");
             if (sourceLine)
@@ -118,6 +162,7 @@ public static class Scanner
         {
             index++;
             foreach (var f in Inspect(line,index,true)) yield return f;
+            offset+=line.Length+1;
         }
         if (file.Path.EndsWith(".json",StringComparison.OrdinalIgnoreCase) && file.Text.Contains('\\'))
         {
@@ -129,7 +174,7 @@ public static class Scanner
                 foreach (var f in Inspect(token.Text,token.Line)) yield return f;
         }
         if (!file.Path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)) yield break;
-        var tree = CSharpSyntaxTree.ParseText(file.Text);
+        var tree = syntax.Value;
         var model = CSharpCompilation.Create("Local", [tree],
             [CoreLibrary.Value]).GetSemanticModel(tree);
         foreach (var node in tree.GetRoot().DescendantNodes().OfType<ExpressionSyntax>())
