@@ -83,3 +83,15 @@ Hata kodu varsayılan olarak gösterilir. --diagnostics eklerseniz göreli dosya
 Tek yönlü --skip-local-nuget modunda gereksiz bir dosyayı veya klasörü --exclude 'Web/wwwroot/vendor' ile dışarıda bırakabilirsiniz. Yol kaynak köküne göre tam yazılmalıdır. Birden çok yol için seçeneği tekrarlayın. Bu seçenek --state ile kullanılamaz. Açıkça başvurulan zorunlu dosyalar dışlanamaz. Eksik dosyalar derleme ve uygulama davranışını etkileyebilir.
 
 pilot.9 sürümü .hbs ve .handlebars dosyalarını UTF-8 metin olarak tarar ve maskeler. Envanterde karşılaşılan bağımsız dosya sorunlarını aynı çalıştırmada bildirir. Sorun varken kısmi çıktı yayımlanmaz. Erişim hatası, zorunlu başvuru veya sonraki maskeleme aşaması ayrıca işlemi durdurabilir.
+
+## Otomatik dışlama
+
+    codebleach 'C:\Dev\Acme\Acme.slnx' --skip-local-nuget --auto-exclude --diagnostics -o 'D:\Review\Anonim'
+
+Yalnızca tek yönlü kaynak incelemesi için kullanın. --state ile birleştirilemez. --exclude ile belirli dosya ve dizinleri ayrıca çıkarabilirsiniz. Normal modun katı kontrolleri değişmez.
+
+- Fontlar, sertifika ve anahtar dosyaları, setupCert.ps1 ve installCert.ps1, HTTP istek dosyaları, .map, .min.js, .bundle.js, .min.css ve .bundle.css dosyaları atlanır.
+- wwwroot altında vendor, vendors, lib ve plugins dizinlerindeki betik ve stil dosyaları adlarına göre üçüncü taraf kabul edilir. Bu konumlarda kendi kodunuz da varsa çıktıdan eksilebilir.
+- Diğer desteklenmeyen uzantılar dahil edilmez. Uygulama kaynakları, normal JS dosyaları ve Handlebars şablonları taranır. Zorunlu proje başvuruları ve yer tutucu olarak seçilmiş görseller otomatik atlanmaz.
+- Konsol her kategori için otomatik dışlanan dosya sayısını verir. --diagnostics ile yerel yollar da gösterilir. Konsol çıktısını paylaşmayın. Elle dışlanan veya zaten tarama dışında olan klasörlerin içi sayılmaz.
+- Derleme ve arayüz için gereken statik varlıklar eksik olabilir. Hassas bilgi, geçersiz kaynak metni ve bağlantı kontrolleri devam eder.

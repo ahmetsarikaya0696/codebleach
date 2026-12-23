@@ -7,7 +7,7 @@ namespace CodeBleach.Solutions;
 
 public static class SolutionExport
 {
-    const string Usage="codebleach <solution.slnx> [-o <new-directory>] [--rules <json>] [--root <source-root>] [--feed <local-directory> | --skip-local-nuget] [--gitleaks <executable>] [--state <private-directory>] [--diagnostics] [--exclude <relative-path>]";
+    const string Usage="codebleach <solution.slnx> [-o <new-directory>] [--rules <json>] [--root <source-root>] [--feed <local-directory> | --skip-local-nuget] [--gitleaks <executable>] [--state <private-directory>] [--diagnostics] [--auto-exclude] [--exclude <relative-path>]";
     static readonly HashSet<string> FrameworkNames=new(StringComparer.OrdinalIgnoreCase)
         {"System","Microsoft","App","Client","Web","Api","Server","Shared","Tests","Solution","Core","Common","Library","Test","Services","Domain","Data","Program","Application","Infrastructure","Blazor","Model","Models","Service","Project","Sample"};
 
@@ -19,9 +19,10 @@ public static class SolutionExport
         string? scanner=Environment.GetEnvironmentVariable("CODEBLEACH_GITLEAKS");
         var feeds=new List<string>();
         var exclude=new List<string>();
-        bool diagnostics=false,skipLocalNuget=false;
+        bool autoExclude=false,diagnostics=false,skipLocalNuget=false;
         for (int i=1;i<args.Length;i++)
         {
+            if (args[i]=="--auto-exclude") { autoExclude=true; continue; }
             if (args[i]=="--diagnostics") { diagnostics=true; continue; }
             if (args[i]=="--skip-local-nuget")
             {
@@ -46,9 +47,9 @@ public static class SolutionExport
             }
             i++;
         }
-        if (exclude.Count>0 && (!skipLocalNuget || state!=null))
+        if ((autoExclude || exclude.Count>0) && (!skipLocalNuget || state!=null))
         {
-            Console.Error.WriteLine("--exclude requires --skip-local-nuget and cannot be combined with --state.");
+            Console.Error.WriteLine("Exclusions require --skip-local-nuget and cannot be combined with --state.");
             return 2;
         }
         if (skipLocalNuget && feeds.Count!=0)
@@ -123,8 +124,24 @@ public static class SolutionExport
                 Console.Error.WriteLine($"Inventory: {reason}");
                 if (diagnostics) Console.Error.WriteLine($"Local path (do not share): {JsonSerializer.Serialize(relative)}");
             }
-            var files=graph.Read(ct,exclude,Report)
-                .Where(i=>i.Decision!="excluded" || rules.Images?.Contains(i.Path)==true).ToList();
+            var counts=new SortedDictionary<string,int>();
+            void Skipped(string category,string path)
+            {
+                counts[category]=counts.GetValueOrDefault(category)+1;
+                if (diagnostics) Console.Error.WriteLine($"Excluded {category} (local only): {JsonSerializer.Serialize(path)}");
+            }
+            List<Item> files;
+            try
+            {
+                files=graph.Read(ct,exclude,Report,autoExclude ? Skipped : null,rules.Images)
+                    .Where(i=>i.Decision!="excluded" || rules.Images?.Contains(i.Path)==true).ToList();
+            }
+            finally
+            {
+                if (autoExclude)
+                    Console.Error.WriteLine($"Auto-excluded {counts.Values.Sum()} files. "+
+                        string.Join(", ",counts.Select(pair=>$"{pair.Key}={pair.Value}")));
+            }
             step="project settings";
             // Never propagate deployment settings or local launch profiles by default.
             // An explicit per-file stub can preserve a reviewed application contract.
