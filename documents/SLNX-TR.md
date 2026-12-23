@@ -100,10 +100,14 @@ Yalnızca tek yönlü kaynak incelemesi için kullanın. --state ile birleştiri
 
 `Blocked:` özeti her dosyanın ilk engelini sayar. `--diagnostics` yerel göreli yolu ve varsa satırı gösterir. Satır numarası taranan metne aittir. Stubs veya dönüştürülmüş proje dosyalarında özgün satır farklı olabilir. Yolları ve dosya içeriğini paylaşmayın.
 
-- `personal-or-secret` olası kişisel bilgi veya gizli değer eşleşmesidir. İlgili satırı yerelde inceleyin. Bir yapılandırma dosyası için gerekiyorsa gözden geçirilmiş bir Stubs içeriği kullanın.
+- `token-assignment`, `credential-assignment`, `connection`, `name-assignment`, `personal-number`, `email`, `bearer`, `jwt` ve `key-material` olası kişisel bilgi veya gizli değer eşleşmeleridir. İlgili satırı yerelde inceleyin. Bir yapılandırma dosyası için gerekiyorsa gözden geçirilmiş bir Stubs içeriği kullanın.
 - `INVALID_TARGET` için Targets anahtarında yalnızca sunucu adı, karşılığında node.invalid gibi benzersiz bir ad kullanın. Protokol ve yol eklemeyin.
 - `INVALID_STUB` için göreli yolu ve dosyanın dışlanıp dışlanmadığını kontrol edin.
 - `ALIAS_COLLISION` için dosyada önceden bulunan takma adları kontrol edin.
 - `endpoint` ve `dictionary` maskelenmiş kopyada kalan adresleri veya adları belirtir. Denetim, maskeleme başarılı olduktan sonra başlar.
 
 Engel varsa hedef yayımlanmaz. Otomatik dışlama bu kontrolleri atlamaz.
+
+C# taraması varsayılan iptal parametrelerini ve bazı çalışma zamanı atamalarını sözdizimi üzerinden ayırır. Razor dosyalarında yalnızca sınırlı CancellationToken varsayılanları tanınır. Her eşleşmenin gerçek bir sır olduğu varsayılmamalıdır. Özet paylaşmak için --diagnostics seçeneğini kaldırın.
+
+--auto-exclude etkin olduğunda NLog.config yerine `<nlog />`, efpt.config.json yerine `{}` yazılır. Açıkça verilen Stubs önceliklidir. Bu dosyalar ayar sayacına dahildir. Kaynak dosyalar değişmez.

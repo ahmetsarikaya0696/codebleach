@@ -153,7 +153,15 @@ public static class SolutionExport
             foreach (var file in files.Where(i=>i.Decision=="text"))
             {
                 var name=Path.GetFileName(file.Path);
-                if (Regex.IsMatch(name,@"^appsettings(?:\..+)?\.json$",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant))
+                if (autoExclude && name.Equals("nlog.config",StringComparison.OrdinalIgnoreCase))
+                {
+                    if (stubs.TryAdd(file.Path,"<nlog />")) replaced++;
+                }
+                else if (autoExclude && name.Equals("efpt.config.json",StringComparison.OrdinalIgnoreCase))
+                {
+                    if (stubs.TryAdd(file.Path,"{}")) replaced++;
+                }
+                else if (Regex.IsMatch(name,@"^appsettings(?:\..+)?\.json$",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant))
                 {
                     if (stubs.TryAdd(file.Path,"{}")) replaced++;
                 }
