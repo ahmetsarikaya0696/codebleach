@@ -7,7 +7,7 @@ public partial class PilotTests
     {
         var book=SnapshotFixture();
         var generated=book.Solution!.Generated;
-        SolutionProof.WriteSessionMarker(Output,generated);
+        Assert.True(generated.ContainsKey(SolutionProof.SessionFile));
         var file=Path.Combine(Output,SolutionProof.SessionFile);
         var bytes=File.ReadAllBytes(file);
         Assert.Empty(Import.Plan(book,Policy,Output,State,default));
@@ -34,6 +34,19 @@ public partial class PilotTests
         File.WriteAllText(path,"owned");
         Assert.Throws<InvalidDataException>(()=>SolutionProof.WriteSessionMarker(Output,new()));
         Assert.Equal("owned",File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void NewSnapshotFormatPreventsOldReadersFromLineMergingProtectedProjects()
+    {
+        var book=SnapshotFixture();
+        Assert.Equal(4,book.Version);
+        Assert.True(book.ValidFormat());
+        Assert.False((book with { Version=5 }).ValidFormat());
+        Assert.False((book with { Snapshot=null }).ValidFormat());
+        book.Solution!.Generated.Remove(SolutionProof.SessionFile);
+        Assert.False(book.ValidFormat());
+        Assert.True((book with { Version=3 }).ValidFormat());
     }
 
     [Fact]

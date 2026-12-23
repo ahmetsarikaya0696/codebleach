@@ -179,12 +179,7 @@ public static class SolutionExport
                 if (file.Decision!="text" || !Regex.IsMatch(file.Path,@"\.(csproj|props|targets)$",RegexOptions.IgnoreCase)) continue;
                 using var stream=new MemoryStream(file.Bytes);
                 var document=SolutionGraph.Xml(stream);
-                var settings=document.Descendants().Where(e=>e.Parent?.Name.LocalName=="PropertyGroup" &&
-                    e.Name.LocalName is "Authors" or "Company" or "Copyright" or "RepositoryUrl" or
-                    "PackageProjectUrl" or "RepositoryCommit" or "RepositoryBranch" or "PackageReleaseNotes" or
-                    "UserSecretsId" or "Product" or "Description" or "PackageTags" or "PackageIconUrl" or
-                    "PackageOutputPath" or "RestoreSources" or
-                    "RestoreAdditionalProjectSources" or "RestorePackagesPath" or "RestoreConfigFile" or "RestoreFallbackFolders").ToArray();
+                var settings=document.Descendants().Where(ProjectEdits.IsPrivateMetadata).ToArray();
                 bool changed=false;
                 foreach (var reference in document.Descendants().Where(e=>e.Name.LocalName is "PackageReference" or "PackageVersion"))
                 {
@@ -248,9 +243,11 @@ public static class SolutionExport
                     Console.Error.WriteLine("Blocked: "+string.Join(", ",failures.Select(p=>$"{p.Key}={p.Value}")));
             }
             var omitted=new SortedDictionary<string,int>(StringComparer.Ordinal);
+            var omittedPaths=new Dictionary<string,string>(StringComparer.Ordinal);
             int trimmed=0;
             void Omit(string reason,string path)
             {
+                omittedPaths[path]=reason;
                 if (path.EndsWith(".csproj",StringComparison.OrdinalIgnoreCase)) trimmed++;
                 else omitted[reason]=omitted.GetValueOrDefault(reason)+1;
                 if (diagnostics) Console.Error.WriteLine($"Stubbed {reason} (local only): {JsonSerializer.Serialize(path)}");
@@ -342,6 +339,8 @@ public static class SolutionExport
                     {
                         step="protected solution record";
                         var session=SolutionProof.Capture(book,rules,stage,state,originals,generated!,ct,snapshot);
+                        var notes=new ExportNotes(skipLocalNuget,counts.Values.Sum(),exclude.Count,omittedPaths);
+                        session=session with { Solution=session.Solution! with { Notes=notes } };
                         Console.WriteLine($"Protected source files: {session.Files.Count(f=>f.Synthetic)} locked. Use solution-import SOURCE STATE OUTPUT --list-locked locally.");
                         Directory.CreateDirectory(state);
                         step="protected DPAPI write";
@@ -369,7 +368,7 @@ public static class SolutionExport
             if (omitted.Count>0 || trimmed>0) Console.WriteLine("Incomplete review only. Search for 'CodeBleach omitted' in output. Do not build or deploy.");
             if (skipLocalNuget) Console.WriteLine("Source review only. NuGet resolution skipped. Check private package names before sharing. Restore may require extra packages.");
             if (exclude.Count>0) Console.WriteLine($"Explicitly excluded {exclude.Count} source paths.");
-            if (saved) Console.WriteLine("Protected solution session saved. Use solution-import --help for review.");
+            if (saved) Console.WriteLine("Protected solution session saved. Use solution-import SOURCE STATE OUTPUT --readiness for edit restrictions.");
             if (output==null) Console.WriteLine($"Output directory next to source root: {Path.GetFileName(destination)}");
             Console.WriteLine($"Local review copy: {graph.Projects.Count} projects, {masked.Length} source files, {packages.Selected.Count} local packages. Review before sharing.");
             if (replaced>0) Console.WriteLine($"{replaced} settings files replaced with empty defaults. Supply reviewed Stubs for required values.");

@@ -68,6 +68,7 @@ public partial class PilotTests
             Assert.Equal("PROTECTED_SOURCE_NOT_TRACKED",error.Data["InventoryReason"]);
             Assert.Equal("Ignored.cs",error.Data["InventoryPath"]);
         }
+        SolutionProof.WriteSessionMarker(Output,generated);
         var snapshot=SolutionProof.Capture(book,Policy,Output,State,originals,generated,default,true);
         return JsonSerializer.Deserialize<Ledger>(JsonSerializer.SerializeToUtf8Bytes(snapshot))!;
     }
@@ -157,8 +158,9 @@ public partial class PilotTests
         var (book,files)=Mask.Prepare(Source,"snapshot",Policy,Inventory.Read(Source));
         Inventory.Stage(Source,State,Output,files,_=>{},default);
         File.WriteAllText(Path.Combine(Output,"NuGet.Config"),"generated");
-        var snapshot=SolutionProof.Capture(book,Policy,Output,State,new Dictionary<string,string>(),
-            new() { ["NuGet.Config"]=Ledger.Hash(File.ReadAllBytes(Path.Combine(Output,"NuGet.Config"))) },default,true);
+        var generated=new Dictionary<string,string> { ["NuGet.Config"]=Ledger.Hash(File.ReadAllBytes(Path.Combine(Output,"NuGet.Config"))) };
+        SolutionProof.WriteSessionMarker(Output,generated);
+        var snapshot=SolutionProof.Capture(book,Policy,Output,State,new Dictionary<string,string>(),generated,default,true);
         var path=Path.Combine(Output,"Worker.cs");
         File.WriteAllText(path,File.ReadAllText(path).Replace("Value => 1","Value => 9"));
         var change=Assert.Single(Import.Plan(snapshot,Policy,Output,State,default));

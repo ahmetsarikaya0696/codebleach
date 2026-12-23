@@ -47,24 +47,35 @@ internal static class SourceRedaction
         var source=SourceText.From(text);
         var root=CSharpSyntaxTree.ParseText(source,cancellationToken:ct).GetRoot(ct);
         var edits=new List<TextChange>();
+        if (contextual) EndpointExpressions.AddConstantUrls(root,edits,ct);
         foreach (var literal in root.DescendantNodes().OfType<LiteralExpressionSyntax>())
         {
             ct.ThrowIfCancellationRequested();
             if (!literal.IsKind(SyntaxKind.StringLiteralExpression) || literal.ContainsDiagnostics) continue;
-            if (!Scanner.HasSensitiveTarget(literal) && !Assignment(text,literal.SpanStart) && !Scanner.Sensitive.IsMatch(literal.Token.ValueText) &&
-                !(contextual && Scanner.Scan(new Item("literal.txt","text",literal.Token.ValueText),0,[])
-                    .Any(f=>f.Severity=="block"))) continue;
-            // Do not remove the prefix of a compound value and leave a secret suffix.
             if (literal.Ancestors().Any(n=>n is BinaryExpressionSyntax or InterpolationSyntax)) continue;
-            edits.Add(new(literal.Span,"\"\""));
+            bool sensitive=Scanner.HasSensitiveTarget(literal) || Assignment(text,literal.SpanStart) ||
+                Scanner.Sensitive.IsMatch(literal.Token.ValueText);
+            if (contextual && !EndpointExpressions.CanReplace(literal) &&
+                EndpointExpressions.IsAddress(literal.Token.ValueText)) continue;
+            if (sensitive)
+                edits.Add(new(literal.Span,"\"\""));
+            else if (contextual)
+            {
+                var blocked=Scanner.Scan(new Item("literal.txt","text",literal.Token.ValueText),0,[])
+                    .FirstOrDefault(f=>f.Severity=="block");
+                if (blocked!=null)
+                    edits.Add(new(literal.Span,blocked.Rule=="endpoint" ? EndpointExpressions.Placeholder : "\"\""));
+            }
         }
         foreach (var value in root.DescendantNodes().OfType<InterpolatedStringExpressionSyntax>())
         {
             ct.ThrowIfCancellationRequested();
             if (value.ContainsDiagnostics || value.Ancestors().Any(n=>n is BinaryExpressionSyntax or InterpolationSyntax)) continue;
-            if (!Scanner.HasSensitiveTarget(value) && !Assignment(text,value.SpanStart) && !Scanner.Sensitive.IsMatch(value.ToString())) continue;
-            // Replace the complete value, including interpolation holes. No partial secret fragments.
-            edits.Add(new(value.Span,"\"\""));
+            bool sensitive=Scanner.HasSensitiveTarget(value) || Assignment(text,value.SpanStart) ||
+                Scanner.Sensitive.IsMatch(value.ToString());
+            if (contextual && !EndpointExpressions.CanReplace(value) && EndpointExpressions.HasEndpoint(value)) continue;
+            if (sensitive || contextual && EndpointExpressions.HasEndpoint(value))
+                edits.Add(new(value.Span,sensitive ? "\"\"" : EndpointExpressions.Placeholder));
         }
         foreach (var trivia in root.DescendantTrivia())
         {
@@ -74,7 +85,8 @@ internal static class SourceRedaction
                 !trivia.IsKind(SyntaxKind.MultiLineDocumentationCommentTrivia)) continue;
             if (trivia.Token.Parent?.AncestorsAndSelf().Any(n=>n is InterpolationSyntax)==true) continue;
             var comment=trivia.ToFullString();
-            var cleaned=Contacts(comment);
+            if (edits.Any(edit=>edit.Span.OverlapsWith(trivia.FullSpan))) continue;
+            var cleaned=Contacts(contextual ? ReviewEndpoints.Replace(comment) : comment);
             if (comment!=cleaned) edits.Add(new(trivia.FullSpan,cleaned));
         }
         return source.WithChanges(edits.OrderBy(e=>e.Span.Start)).ToString();
@@ -97,7 +109,10 @@ internal static class SourceRedaction
         if (ext is not (".cs" or ".ps1" or ".js" or ".ts" or ".cshtml" or ".razor" or ".json" or ".txt" or ".md" or ".html" or ".hbs" or ".handlebars" or ".scss" or ".css"))
             return text;
         if (text.Contains("PRIVATE KEY",StringComparison.OrdinalIgnoreCase)) return text;
-        if (ext!=".ps1" && text.Contains("://",StringComparison.Ordinal))
+        if (contextual && ext==".cs") return CSharp(text,ct,true);
+        if (contextual && ext is ".razor" or ".cshtml")
+            text=RazorRedaction.Apply(file,ct);
+        else if (ext!=".ps1" && text.Contains("://",StringComparison.Ordinal))
             text=ReviewEndpoints.Replace(text);
         if (ext==".cs") return CSharp(text,ct,contextual);
         if (!Scanner.Sensitive.IsMatch(text)) return text;

@@ -6,6 +6,8 @@ namespace CodeBleach.Pilot;
 // Only the protected local ledger knows the original names and the generated-file hashes.
 public sealed record SolutionProof(Rules Policy, Dictionary<string,string> Generated)
 {
+    public ExportNotes? Notes { get; init; }
+
     // Public correlation marker only. The authenticated hash stays in the local
     // DPAPI ledger. It catches accidentally returning another project's USB copy.
     internal const string SessionFile="CodeBleach.Session.json";
@@ -27,6 +29,8 @@ public sealed record SolutionProof(Rules Policy, Dictionary<string,string> Gener
     public static Ledger Capture(Ledger book, Rules rules, string stage, string state,
         IReadOnlyDictionary<string,string> originals, Dictionary<string,string> generated, CancellationToken ct, bool snapshot=false)
     {
+        if (snapshot && !generated.ContainsKey(SessionFile))
+            throw Inventory.Failure("SESSION_MARKER_MISSING",SessionFile);
         if (!snapshot && CleanHead(book.Source)!=book.Commit) throw new InvalidDataException();
         var tracked=snapshot ? null : Git(book.Source,"ls-files","-z").Split('\0').ToHashSet(StringComparer.Ordinal);
         var baselines=new Dictionary<string,byte[]>();
@@ -40,10 +44,26 @@ public sealed record SolutionProof(Rules Policy, Dictionary<string,string> Gener
             var hash=originals.GetValueOrDefault(stamp.Path,stamp.OriginalHash);
             using var input=File.OpenRead(path);
             if (Convert.ToHexString(SHA256.HashData(input))!=hash) throw Inventory.Failure("PROTECTED_SOURCE_CHANGED",stamp.Path);
-            // Scrubbed MSBuild files and replacements cannot safely be reversed.
+            // A trimmed or synthetic project is never eligible for metadata restoration.
             bool reversible=snapshot && !stamp.Synthetic && hash!=stamp.OriginalHash &&
                 Path.GetExtension(stamp.Path).ToLowerInvariant() is ".cs" or ".razor" or ".cshtml" or ".js" or ".ts" or ".css" or ".scss";
             bool locked=stamp.Synthetic || hash!=stamp.OriginalHash && !reversible;
+            if (snapshot && !stamp.Synthetic && (hash!=stamp.OriginalHash || rules.Targets.Count!=0) &&
+                stamp.Path.EndsWith(".csproj",StringComparison.OrdinalIgnoreCase))
+            {
+                var staged=LocalSnapshot.ReadBounded(Inventory.Resolve(stage,stamp.Mask));
+                if (Ledger.Hash(staged)!=stamp.ExportHash) throw Inventory.Failure("STAGED_CONTENT_CHANGED",stamp.Mask);
+                var utf8=new System.Text.UTF8Encoding(false,true);
+                var text=utf8.GetString(staged);
+                var xml=map.Decode(text,rules.Targets);
+                // Project edits cannot replay a target substitution outside scrubbed metadata.
+                locked=xml!=map.Decode(text);
+                if (!locked && hash!=stamp.OriginalHash)
+                {
+                    reversible=ProjectEdits.CanRestore(LocalSnapshot.ReadBounded(path),utf8.GetBytes(xml));
+                    locked=!reversible;
+                }
+            }
             if (!locked && tracked!=null && !tracked.Contains(stamp.Path))
                 throw Inventory.Failure("PROTECTED_SOURCE_NOT_TRACKED",stamp.Path);
             if (!locked && map.Decode(stamp.Mask)!=stamp.Path)
@@ -59,7 +79,7 @@ public sealed record SolutionProof(Rules Policy, Dictionary<string,string> Gener
         }
         // Do not persist replacement file contents or original settings.
         var policy=new Rules(rules.Names,rules.Targets);
-        var result=book with { Version=snapshot ? 3 : book.Version, Files=stamps.ToArray(), RulesHash=Ledger.RuleHash(policy),
+        var result=book with { Version=snapshot ? Ledger.SnapshotVersion : book.Version, Files=stamps.ToArray(), RulesHash=Ledger.RuleHash(policy),
             Solution=new SolutionProof(policy,generated), Snapshot=snapshot ? new LocalSnapshot(baselines,redacted) : null };
         var lookup=result.Files.ToDictionary(f=>f.Mask);
         foreach (var file in StandIns.Read(stage,result,ct))

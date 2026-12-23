@@ -15,8 +15,10 @@ New-Item -ItemType Directory -Path $src -Force | Out-Null
 Write-Host "Test klasoru $lab"
 $sln = Join-Path $src 'Acme.slnx'
 [IO.File]::WriteAllText($sln, '<Solution><Project Path="Web.csproj"/></Solution>')
-[IO.File]::WriteAllText("$src\Web.csproj",'<Project/>')
-$original = "class Worker {`n string password = `"PrivateExample`";`n int Value => 1;`n int Local => 2;`n}"
+$project = '<Project><PropertyGroup><Company>FixtureCompany</Company><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>'
+[IO.File]::WriteAllText("$src\Web.csproj",$project)
+[IO.File]::WriteAllText("$src\Page.razor",'<a href="host.test/Probe">Label</a>')
+$original = "class Worker {`n string password = `"PrivateExample`"; int Value => 1;`n int Local => 2;`n}"
 [IO.File]::WriteAllText("$src\Worker.cs",$original)
 [IO.File]::WriteAllText("$src\Blocked.cs",'var token = "one" + "two";')
 [IO.File]::WriteAllText("$src\Asset.xyz",'original asset')
@@ -27,6 +29,17 @@ $locked = @(& $cli solution-import $src $state $copy --list-locked)
 if ($LASTEXITCODE -or $locked -notcontains '"Blocked.cs"' -or $locked -contains '"Worker.cs"') { throw 'Kilit denetimi basarisiz' }
 $masked = [IO.File]::ReadAllText("$copy\Worker.cs")
 if ($masked.Contains('PrivateExample') -or -not $masked.Contains('password = ""')) { throw 'Maskeleme basarisiz' }
+$json = & $cli solution-import $src $state $copy --readiness --diagnostics
+if ($LASTEXITCODE) { throw 'Gelistirme raporu alinamadi' }
+$report = $json | ConvertFrom-Json
+if ($report.format -ne 4 -or $report.buildVerified -or -not $report.requiresDryRun -or
+    $report.files.mode -notcontains 'package-reference-only' -or
+    $report.files.mode -notcontains 'protected-values' -or
+    $report.files.mode -notcontains 'protected-lines') { throw 'Korumali duzenleme modlari eksik' }
+$cleanProject = [IO.File]::ReadAllText("$copy\Web.csproj")
+if ($cleanProject.Contains('FixtureCompany')) { throw 'Proje temizlenmedi' }
+$cleanPage = [IO.File]::ReadAllText("$copy\Page.razor")
+if ($cleanPage.Contains('Probe') -or -not $cleanPage.Contains('redacted.invalid')) { throw 'Razor temizlenmedi' }
 $marker = Join-Path $copy 'CodeBleach.Session.json'
 $originalMarker = [IO.File]::ReadAllBytes($marker)
 Write-Host 'Beklenen ret 1/2 - degistirilen oturum kimligi'
@@ -40,6 +53,8 @@ try {
 # Different directory simulates transfer; return to exactly the original output path.
 Move-Item -LiteralPath $copy -Destination $usb
 [IO.File]::WriteAllText("$usb\Worker.cs",$masked.Replace('Value => 1','Value => 9'))
+$package = '<ItemGroup><PackageReference Include="Widgets" Version="1.0.0" /></ItemGroup>'
+[IO.File]::WriteAllText("$usb\Web.csproj",$cleanProject.Replace('</Project>', $package + '</Project>'))
 [IO.File]::WriteAllText("$usb\New.cs",'class New {}')
 Move-Item -LiteralPath $usb -Destination $copy
 [IO.File]::WriteAllText("$src\Worker.cs",$original.Replace('Local => 2','Local => 7'))
@@ -51,7 +66,10 @@ if ($LASTEXITCODE) { throw 'Geri donus basarisiz' }
 $expected = $original.Replace('Local => 2','Local => 7').Replace('Value => 1','Value => 9')
 if ([IO.File]::ReadAllText("$review\Worker.cs") -cne $expected) { throw 'Birlestirme basarisiz' }
 if ([IO.File]::ReadAllText("$src\Worker.cs") -cne $original.Replace('Local => 2','Local => 7')) { throw 'Kaynak degisti' }
-foreach ($name in 'Blocked.cs','Asset.xyz') {
+$restoredProject = [IO.File]::ReadAllText("$review\Web.csproj")
+if (-not $restoredProject.Contains('FixtureCompany') -or -not $restoredProject.Contains('Include="Widgets"') -or
+    [IO.File]::ReadAllText("$src\Web.csproj") -cne $project) { throw 'Proje geri donusu basarisiz' }
+foreach ($name in 'Blocked.cs','Asset.xyz','Page.razor') {
     if ((Get-FileHash "$src\$name").Hash -ne (Get-FileHash "$review\$name").Hash) { throw 'Orijinal dosya farkli' }
 }
 if (-not (Test-Path "$review\New.cs")) { throw 'Yeni dosya eksik' }

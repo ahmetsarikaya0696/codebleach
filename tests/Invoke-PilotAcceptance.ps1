@@ -39,7 +39,14 @@ function Assert-PilotResults([string]$Path) {
         'WrongUsbCopyIsRejectedEvenWhenAllSourceAndPackageNamesMatch',
         'SnapshotReviewIsPrivateAndLeavesReadOnlyOriginalUntouched',
         'ReturnedSecretsRejectBothPreviewAndApprovalWithoutExposingValues',
-        'SnapshotRejectsDuplicatePlaceholdersWithDifferentEndings')
+        'SnapshotRejectsDuplicatePlaceholdersWithDifferentEndings',
+        'ValueRestoreThroughActualSnapshotPlanKeepsUnrelatedLocalEdits',
+        'ReadinessCountsGeneratedAndLockedFilesWithoutExposingSource',
+        'ReadinessModesMatchTheCombinedUsbRehearsal',
+        'RegistrationPreservesConfigurationLookupsAndMaskedTypeReferences',
+        'SnapshotAllowsOnlyProvenPackageChangesInScrubbedProjects',
+        'RazorScansAndReplacesEscapedConstantEndpointSums',
+        'RazorFrameworkOffsetsCannotExemptOtherMatches')
     foreach ($name in $required) {
         $hits = @($rows | Where-Object { $_.testName.EndsWith(".$name") })
         if ($hits.Count -ne 1) { throw "Missing or duplicate result for $name" }
@@ -78,7 +85,7 @@ try {
     Write-Host "Local test results in $lab"
     $config = Join-Path $lab 'offline.config'
     '<configuration><packageSources><clear /></packageSources></configuration>' | Set-Content $config -Encoding utf8
-    $version = '2.5.0-pilot.22'
+    $version = '2.5.0-pilot.23'
     Invoke-PilotDotNet build CodeBleach.slnx --no-restore -c Release '-m:1'
     Invoke-PilotDotNet build tests/PilotValidation --no-restore -c Release '-m:1'
     Invoke-PilotDotNet pack src/CodeBleach --no-build -c Release -o "$lab/packages" "-p:PackageVersion=$version" '-m:1'
