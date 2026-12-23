@@ -165,7 +165,24 @@ public static class Scanner
             },
             _ => null
         };
-        return name!=null && Sensitive.Matches(name+"=").Any(m=>m.Groups["assignment"].Success);
+        return name!=null && SensitiveKey(name);
+    }
+
+    static bool SensitiveKey(string name) =>
+        Sensitive.Matches(name+"=").Any(m=>m.Groups["assignment"].Success);
+
+    // A configuration read can be safe while an earlier write through a
+    // constant alias is not. Prove the key independently of the receiver.
+    internal static bool SensitiveIndexerWrite(AssignmentExpressionSyntax write,SemanticModel model)
+    {
+        var arguments=write.Left switch
+        {
+            ElementAccessExpressionSyntax access => access.ArgumentList,
+            ImplicitElementAccessSyntax access => access.ArgumentList,
+            _ => null
+        };
+        return arguments is {Arguments:[var argument]} &&
+            model.GetConstantValue(argument.Expression).Value is string key && SensitiveKey(key);
     }
 
     // Check only the operator that triggered the match. Never exempt an entire line,
@@ -405,6 +422,10 @@ public static class Scanner
         var model=semantics.Value;
         foreach (var node in tree.GetRoot().DescendantNodes().OfType<ExpressionSyntax>())
         {
+            if (node is AssignmentExpressionSyntax write && SensitiveIndexerWrite(write,model) &&
+                !RuntimeAssignment(model,write.OperatorToken.SpanStart,true))
+                yield return new(number,write.GetLocation().GetLineSpan().StartLinePosition.Line+1,
+                    "personal-or-secret","block") { Shape="sensitive-indexer-write", Category="credential-assignment" };
             if (node is IdentifierNameSyntax or MemberAccessExpressionSyntax &&
                 HasSensitiveTarget(node) && model.GetConstantValue(node).Value is string { Length:>0 })
                 yield return new(number,node.GetLocation().GetLineSpan().StartLinePosition.Line+1,

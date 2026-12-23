@@ -56,6 +56,10 @@ internal sealed class SolutionSymbols
             foreach (var expression in entry.Tree.GetRoot().DescendantNodes().OfType<ExpressionSyntax>())
             {
                 cancellation.ThrowIfCancellationRequested();
+                if (expression is AssignmentExpressionSyntax {Left:ElementAccessExpressionSyntax or ImplicitElementAccessSyntax} write &&
+                    (Scanner.SensitiveIndexerWrite(write,Get(entry.Tree)) ||
+                     Scanner.SensitiveIndexerWrite(write,legacy??=compilation!.GetSemanticModel(entry.Tree))))
+                    flow.Trace(write.Right);
                 if (!Scanner.HasSensitiveTarget(expression)) continue;
                 if (expression is not LiteralExpressionSyntax) flow.Trace(expression);
                 if (expression is not (IdentifierNameSyntax or MemberAccessExpressionSyntax)) continue;
