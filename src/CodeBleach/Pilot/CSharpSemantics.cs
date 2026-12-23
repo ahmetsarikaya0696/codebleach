@@ -70,6 +70,9 @@ internal static class CSharpSemantics
                 postfix.IsKind(SyntaxKind.SuppressNullableWarningExpression)) expression=postfix.Operand;
             else break;
         }
+        if (expression is IdentifierNameSyntax or ElementAccessExpressionSyntax or BinaryExpressionSyntax &&
+            RuntimeFlow.Configuration(model,expression)) return true;
+
         if (expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText:"Value", Expression:InvocationExpressionSyntax section } &&
             section.Expression is MemberAccessExpressionSyntax receiver &&
             section.ArgumentList.Arguments.Count==1 && Key(section.ArgumentList.Arguments[0].Expression) &&
@@ -105,7 +108,10 @@ internal static class CSharpSemantics
         if (expression is BaseObjectCreationExpressionSyntax {Initializer:null,ArgumentList:{ } jwtArgs} &&
             model.GetSymbolInfo(expression).Symbol is IMethodSymbol {MethodKind:MethodKind.Constructor} jwtConstructor &&
             PlatformType<JwtSecurityToken>(jwtConstructor.ContainingType) &&
-            jwtArgs.Arguments.All(arg=>RuntimeArgument(arg.Expression))) return true;
+            jwtArgs.Arguments.All(arg=>RuntimeArgument(arg.Expression) ||
+                arg.Expression is LiteralExpressionSyntax literal && literal.Token.Text=="\"\"" &&
+                    RuntimeFlow.JwtLiteral(model,literal) ||
+                RuntimeFlow.Timestamp(model,arg.Expression))) return true;
         if (expression is InvocationExpressionSyntax jwtCall &&
             model.GetSymbolInfo(jwtCall).Symbol is IMethodSymbol jwtMethod &&
             PlatformType<JwtSecurityTokenHandler>(jwtMethod.ContainingType) &&

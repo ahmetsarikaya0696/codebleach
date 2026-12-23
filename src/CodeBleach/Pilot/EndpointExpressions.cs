@@ -29,13 +29,42 @@ internal static class EndpointExpressions
             kind.Name is "Absolute" or "RelativeOrAbsolute";
     }
 
+    static bool IndependentMethodArgument(ArgumentSyntax argument,BaseArgumentListSyntax args)
+    {
+        if (args.Parent is not InvocationExpressionSyntax call ||
+            argument.Expression is not LiteralExpressionSyntax literal ||
+            !IsAddress(literal.Token.ValueText)) return false;
+        var model=CSharpSemantics.Bind(call.SyntaxTree);
+        return model.GetOperation(argument) is Microsoft.CodeAnalysis.Operations.IArgumentOperation
+            { Parameter.Type.SpecialType:SpecialType.System_String, Parent:Microsoft.CodeAnalysis.Operations.IInvocationOperation invocation } &&
+            invocation.TargetMethod.Name=="Equals" &&
+            invocation.TargetMethod.ContainingType.SpecialType==SpecialType.System_String;
+    }
+
+    internal static bool IndependentComparison(LiteralExpressionSyntax literal) =>
+        literal.Parent is BinaryExpressionSyntax comparison &&
+        comparison.Kind() is SyntaxKind.EqualsExpression or SyntaxKind.NotEqualsExpression &&
+        IsAddress(literal.Token.ValueText) &&
+        !comparison.Ancestors().Any(n=>n is InterpolationSyntax || n.IsKind(SyntaxKind.AddExpression));
+
+    // A static string array can represent multiple allowed origins/IPs.
+    // Never apply this to arguments of a surrounding composer.
+    static bool AddressArray(ExpressionSyntax value) =>
+        value is LiteralExpressionSyntax && value.Parent is InitializerExpressionSyntax init &&
+        init.IsKind(SyntaxKind.ArrayInitializerExpression) &&
+        init.Parent is ArrayCreationExpressionSyntax or ImplicitArrayCreationExpressionSyntax or EqualsValueClauseSyntax &&
+        (init.Parent is EqualsValueClauseSyntax || init.Parent.Parent is EqualsValueClauseSyntax) &&
+        init.Expressions.Count<=128 && init.Expressions.All(e=>e.IsKind(SyntaxKind.StringLiteralExpression) &&
+            IsAddress(((LiteralExpressionSyntax)e).Token.ValueText));
+
     internal static bool CanReplace(ExpressionSyntax value)
     {
+        if (AddressArray(value)) return true;
         foreach (var parent in value.Ancestors())
         {
             if (parent is StatementSyntax or AnonymousFunctionExpressionSyntax) break;
             if (parent is ArgumentSyntax { Parent:BaseArgumentListSyntax args } argument && args.Arguments.Count!=1 &&
-                !CompleteUriArgument(argument,args) ||
+                !CompleteUriArgument(argument,args) && !IndependentMethodArgument(argument,args) ||
                 parent is InitializerExpressionSyntax init && !init.IsKind(SyntaxKind.ObjectInitializerExpression) ||
                 parent is CollectionExpressionSyntax) return false;
         }

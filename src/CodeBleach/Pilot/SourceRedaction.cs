@@ -48,12 +48,22 @@ internal static class SourceRedaction
         var source=SourceText.From(text);
         var root=symbols?.Bind(file)?.SyntaxTree.GetRoot(ct) ?? CSharpSyntaxTree.ParseText(source,cancellationToken:ct).GetRoot(ct);
         var edits=new List<TextChange>();
+        SemanticModel? model=null;
         if (contextual) EndpointExpressions.AddConstantUrls(root,edits,ct);
         foreach (var literal in root.DescendantNodes().OfType<LiteralExpressionSyntax>())
         {
             ct.ThrowIfCancellationRequested();
             if (!literal.IsKind(SyntaxKind.StringLiteralExpression) || literal.ContainsDiagnostics) continue;
-            if (literal.Ancestors().Any(n=>n is BinaryExpressionSyntax or InterpolationSyntax)) continue;
+            if (contextual && (literal.Parent is ArgumentSyntax {Parent.Parent:BaseObjectCreationExpressionSyntax} &&
+                    RuntimeFlow.JwtLiteral(model??=symbols?.Bind(file) ?? CSharpSemantics.Bind(root.SyntaxTree),literal) ||
+                literal.Parent is BinaryExpressionSyntax fallback && fallback.IsKind(SyntaxKind.CoalesceExpression) &&
+                    fallback.Right==literal && Scanner.HasSensitiveTarget(fallback)))
+            {
+                edits.Add(new(literal.Span,"\"\""));
+                continue;
+            }
+            if (literal.Ancestors().Any(n=>n is BinaryExpressionSyntax or InterpolationSyntax) &&
+                !(contextual && EndpointExpressions.IndependentComparison(literal))) continue;
             bool sensitive=symbols?.SensitiveConstant(root.SyntaxTree,literal.Span)==true || Scanner.HasSensitiveTarget(literal) || Assignment(text,literal.SpanStart) ||
                 Scanner.Sensitive.IsMatch(literal.Token.ValueText);
             if (contextual && !EndpointExpressions.CanReplace(literal) &&
@@ -87,7 +97,7 @@ internal static class SourceRedaction
             if (trivia.Token.Parent?.AncestorsAndSelf().Any(n=>n is InterpolationSyntax)==true) continue;
             var comment=trivia.ToFullString();
             if (edits.Any(edit=>edit.Span.OverlapsWith(trivia.FullSpan))) continue;
-            var cleaned=Contacts(contextual ? ReviewEndpoints.Replace(comment) : comment);
+            var cleaned=Contacts(contextual ? ReviewEndpoints.Comment(comment) : comment);
             if (comment!=cleaned) edits.Add(new(trivia.FullSpan,cleaned));
         }
         return source.WithChanges(edits.OrderBy(e=>e.Span.Start)).ToString();

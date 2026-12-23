@@ -52,6 +52,35 @@ public static class Scanner
     static readonly Regex Address = Pattern("""
         (?:https?|ftp|wss?)://|\\\\[^\\]|\b[a-z]:[\\/]|(?:\d{1,3}\.){3}\d{1,3}|:\d{2,5}\b|(?:[\w-]+\.)+(?:com|net|org|tr|io|dev|local|internal|test|gov|edu|corp|lan|cloud|app|co|biz|info)\b|(?:^|[\s"=])/(?:home|users|var|opt)/
         """);
+    // Exact, bound source properties only. No exception for literals,
+    // comments, unresolved members, or the rest of the containing line.
+    internal static IEnumerable<(int Start,int Length)> BoundMembers(SemanticModel model,string text,int offset)
+    {
+        foreach (Match hit in Address.Matches(text))
+        {
+            if (!hit.Value.Contains('.') || !char.IsLetter(hit.Value[0])) continue;
+            var token=model.SyntaxTree.GetRoot().FindToken(offset+hit.Index);
+            if (token.SpanStart!=offset+hit.Index || token.Parent is not IdentifierNameSyntax id ||
+                id.Parent is not MemberAccessExpressionSyntax member || member.Expression!=id ||
+                member.Span.Length!=hit.Length || member.ContainsDiagnostics ||
+                model.GetSymbolInfo(id).Symbol is not (IParameterSymbol or ILocalSymbol) ||
+                model.GetSymbolInfo(member).Symbol is not IPropertySymbol {IsStatic:false} property ||
+                !property.Locations.Any(l=>l.IsInSource)) continue;
+            yield return (hit.Index,hit.Length);
+        }
+    }
+
+    static string HideMembers(string text,IEnumerable<(int Start,int Length)> spans)
+    {
+        char[]? buffer=null;
+        foreach (var (start,length) in spans)
+        {
+            buffer??=text.ToCharArray();
+            for (int i=start;i<start+length;i++) if (buffer[i]=='.') buffer[i]='_';
+        }
+        return buffer==null ? text : new string(buffer);
+    }
+
     static readonly Regex Review = Pattern("""
         \b(?:fetch|HttpClient|BaseAddress|Refit|Route|HttpGet|HttpPost|GetAsync|PostAsync|href|src|ActionLink|MapGet|MapPost|FROM|JOIN)\b|@page\b|//|<!--|/\*|\$"
         """);
@@ -244,6 +273,8 @@ public static class Scanner
                 // literal and decoded-value checks unchanged.
                 if (extension==".cs" && text==raw && addressInput==raw && addressText==raw)
                 {
+                    if (Address.IsMatch(addressText))
+                        addressText=HideMembers(addressText,BoundMembers(semantics.Value,raw,offset));
                     addressText=MaskedNamespace.Replace(addressText,m=>
                         CSharpSemantics.MaskedQualifier(semantics.Value,offset+m.Index,m.Length)
                             ? m.Value.Replace('.','_') : m.Value);
@@ -260,6 +291,10 @@ public static class Scanner
                 }
                 if (extension is ".razor" or ".cshtml" && text==raw && addressInput==raw && addressText==raw)
                 {
+                    if (Address.IsMatch(addressText))
+                        addressText=HideMembers(addressText,razor.Value.Members
+                            .Where(m=>m.Start>=offset && m.Start+m.Length<=offset+raw.Length)
+                            .Select(m=>(m.Start-offset,m.Length)));
                     addressText=MaskedNamespace.Replace(addressText,m=>
                         razor.Value.Qualifiers.Contains((offset+m.Index,m.Length)) ? m.Value.Replace('.','_') : m.Value);
                     addressText=Regex.Replace(addressText,@"\bSystem\.(?:Net|IO)\b",m=>
