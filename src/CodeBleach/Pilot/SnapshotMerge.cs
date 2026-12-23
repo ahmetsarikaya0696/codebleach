@@ -90,6 +90,8 @@ internal static class SnapshotMerge
     {
         if (current.SequenceEqual(baseline)) return incoming;
         if (incoming.SequenceEqual(baseline) || !protectRedactions && current.SequenceEqual(incoming)) return current;
+        if (protectRedactions && path.EndsWith(".cs",StringComparison.OrdinalIgnoreCase) &&
+            ProtectedValues.TryMerge(current,baseline,incoming,out var result)) return result;
         var a=Lines(baseline);
         var local=Lines(current);
         var returned=Lines(incoming);
