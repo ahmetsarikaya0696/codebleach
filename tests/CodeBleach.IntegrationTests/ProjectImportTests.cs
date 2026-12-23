@@ -37,4 +37,30 @@ public partial class PilotTests
         File.Delete(returned);
         Assert.Throws<InvalidDataException>(()=>Import.Plan(proof,Policy,Output,State,default));
     }
+
+    [Fact]
+    public void TargetOnlyProjectIsLockedBeforeAdvertisingPackageEdits()
+    {
+        File.WriteAllText(Path.Combine(Source,"Widget.csproj"),
+            "<Project><PropertyGroup><CustomHost>https://ornekkent.test/api</CustomHost></PropertyGroup></Project>");
+        var (book,files)=Mask.Prepare(Source,"snapshot",Policy,Inventory.Read(Source));
+        Inventory.Stage(Source,State,Output,files,_=>{},default);
+        File.WriteAllText(Path.Combine(Output,"NuGet.Config"),"generated");
+        var generated=new Dictionary<string,string> { ["NuGet.Config"]=Ledger.Hash("generated"u8.ToArray()) };
+        SolutionProof.WriteSessionMarker(Output,generated);
+        var proof=SolutionProof.Capture(book,Policy,Output,State,
+            new Dictionary<string,string>(),generated,default,true);
+        Assert.True(Assert.Single(proof.Files).Synthetic);
+        Assert.DoesNotContain("package-reference-only",DevelopmentReport.Create(proof,Output,true,default));
+    }
+
+    [Fact]
+    public void ConflictingPackageReferencesDoNotAdvertiseEditableProjects()
+    {
+        const string meta="<PropertyGroup><Company>Fixture</Company></PropertyGroup>";
+        const string package="""<PackageReference Include="Widgets" Version="1.0.0" />""";
+        const string original="<Project>"+meta+"<ItemGroup>"+package+package+"</ItemGroup></Project>";
+        Assert.False(ProjectEdits.CanRestore(Encoding.UTF8.GetBytes(original),
+            Encoding.UTF8.GetBytes(original.Replace(meta,""))));
+    }
 }

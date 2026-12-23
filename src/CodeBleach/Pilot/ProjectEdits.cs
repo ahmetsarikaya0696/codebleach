@@ -117,7 +117,7 @@ internal static class ProjectEdits
 
     internal static bool CanRestore(byte[] original,byte[] scrubbed)
     {
-        try { Verify(original,new Project(scrubbed)); return true; }
+        try { return Restore(original,scrubbed,scrubbed,"").AsSpan().SequenceEqual(original); }
         catch (Exception e) when (Invalid(e)) { return false; }
     }
 

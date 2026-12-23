@@ -47,16 +47,23 @@ public sealed record SolutionProof(Rules Policy, Dictionary<string,string> Gener
             // A trimmed or synthetic project is never eligible for metadata restoration.
             bool reversible=snapshot && !stamp.Synthetic && hash!=stamp.OriginalHash &&
                 Path.GetExtension(stamp.Path).ToLowerInvariant() is ".cs" or ".razor" or ".cshtml" or ".js" or ".ts" or ".css" or ".scss";
-            if (snapshot && !stamp.Synthetic && hash!=stamp.OriginalHash &&
+            bool locked=stamp.Synthetic || hash!=stamp.OriginalHash && !reversible;
+            if (snapshot && !stamp.Synthetic && (hash!=stamp.OriginalHash || rules.Targets.Count!=0) &&
                 stamp.Path.EndsWith(".csproj",StringComparison.OrdinalIgnoreCase))
             {
                 var staged=LocalSnapshot.ReadBounded(Inventory.Resolve(stage,stamp.Mask));
                 if (Ledger.Hash(staged)!=stamp.ExportHash) throw Inventory.Failure("STAGED_CONTENT_CHANGED",stamp.Mask);
                 var utf8=new System.Text.UTF8Encoding(false,true);
-                var xml=map.Decode(utf8.GetString(staged),rules.Targets);
-                reversible=ProjectEdits.CanRestore(LocalSnapshot.ReadBounded(path),utf8.GetBytes(xml));
+                var text=utf8.GetString(staged);
+                var xml=map.Decode(text,rules.Targets);
+                // Project edits cannot replay a target substitution outside scrubbed metadata.
+                locked=xml!=map.Decode(text);
+                if (!locked && hash!=stamp.OriginalHash)
+                {
+                    reversible=ProjectEdits.CanRestore(LocalSnapshot.ReadBounded(path),utf8.GetBytes(xml));
+                    locked=!reversible;
+                }
             }
-            bool locked=stamp.Synthetic || hash!=stamp.OriginalHash && !reversible;
             if (!locked && tracked!=null && !tracked.Contains(stamp.Path))
                 throw Inventory.Failure("PROTECTED_SOURCE_NOT_TRACKED",stamp.Path);
             if (!locked && map.Decode(stamp.Mask)!=stamp.Path)
