@@ -251,9 +251,11 @@ public static class SolutionExport
                     Console.Error.WriteLine("Blocked: "+string.Join(", ",failures.Select(p=>$"{p.Key}={p.Value}")));
             }
             var omitted=new SortedDictionary<string,int>(StringComparer.Ordinal);
+            int trimmed=0;
             void Omit(string reason,string path)
             {
-                omitted[reason]=omitted.GetValueOrDefault(reason)+1;
+                if (path.EndsWith(".csproj",StringComparison.OrdinalIgnoreCase)) trimmed++;
+                else omitted[reason]=omitted.GetValueOrDefault(reason)+1;
                 if (diagnostics) Console.Error.WriteLine($"Stubbed {reason} (local only): {JsonSerializer.Serialize(path)}");
             }
             Ledger book;
@@ -262,6 +264,7 @@ public static class SolutionExport
             finally
             {
                 Summary();
+                if (trimmed>0) Console.Error.WriteLine($"Trimmed endpoint metadata in {trimmed} project files.");
                 if (omitted.Count>0)
                     Console.Error.WriteLine($"Incomplete review copy. Stubbed {omitted.Values.Sum()} entire files. "+
                         string.Join(", ",omitted.Select(p=>$"{p.Key}={p.Value}")));
@@ -276,7 +279,7 @@ public static class SolutionExport
                 Inventory.Stage(graph.Root,stageRoot,destination,masked,stage=>
                 {
                     step="source audit";
-                    try { Transfer.Check(stage,book,rules,ct,Block); }
+                    try { Transfer.Check(stage,book,rules,ct,Block,value=>shape=value); }
                     finally { Summary(); }
                     step="local package masking";
                     var local=Path.Combine(stage,"_local");
@@ -338,7 +341,7 @@ public static class SolutionExport
                 throw;
             }
             finally { if (Directory.Exists(stageRoot)) Directory.Delete(stageRoot,true); }
-            if (omitted.Count>0) Console.WriteLine("Incomplete review only. Search for 'CodeBleach omitted' in output. Do not build or deploy.");
+            if (omitted.Count>0 || trimmed>0) Console.WriteLine("Incomplete review only. Search for 'CodeBleach omitted' in output. Do not build or deploy.");
             if (skipLocalNuget) Console.WriteLine("Source review only. NuGet resolution skipped. Check private package names before sharing. Restore may require extra packages.");
             if (exclude.Count>0) Console.WriteLine($"Explicitly excluded {exclude.Count} source paths.");
             if (saved) Console.WriteLine("Protected solution session saved. Use solution-import --help for review.");
