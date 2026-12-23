@@ -119,3 +119,9 @@ C# taraması varsayılan iptal parametrelerini ve bazı çalışma zamanı atama
 `--redact-source` yalnızca --skip-local-nuget ile ve --state olmadan çalışır. Kaynakları değiştirmez. Çıktı kopyasında C# içinde tanınan hassas sabit dizeleri (bağlantı dizeleri dahil) boşaltır. JS, TS, Razor ve JSON içinde basit tırnaklı hassas atamaları REDACTED ile değiştirir. Desteklenen metinlerde eşleşen e-posta ve kişisel numaraları REDACTED_EMAIL veya 0 ile değiştirir. Stubs içeriği ayrıca değiştirilmez ve denetlenir.
 
 Bileşik ifadeler, bilinmeyen biçimler ve diğer eşleşmeler işlemi durdurabilir. Gitleaks ve kaynak denetimleri devam eder. Sonuç geri alınamaz ve yalnızca inceleme amaçlıdır. Sabitlerin değişmesi davranışı etkileyebilir. Kaynakla farkları yerelde kontrol edin. --diagnostics yerel dosya yollarını gösterir, paylaşmayın.
+
+### Pilot 14
+
+Dışa aktarma durursa `Blocked by type` satırları dosya türüne göre ilk engelleri sayar. Tanınmayan uzantılar other olarak görünür. Özet için --diagnostics gerekmez.
+
+MVC, Razor ve JavaScript taraması belirli antiforgery okumalarını, iptal token ifadelerini ve parola doğrulama şemalarını tanır. Bu sözdizimi denetimi tüm çalışma zamanı değerlerinin güvenli olduğunu kanıtlamaz. --redact-source, C# yorumlarındaki tanınan e-posta adreslerini ve numaraları da maskeler. PowerShell içinde tek satırdaki basit, tırnaklı $server, $connectionString, $password ve $token atamalarını çıktı kopyasında yorumla değiştirir. Bu nedenle kopyadaki betikleri çalıştırmayın.
