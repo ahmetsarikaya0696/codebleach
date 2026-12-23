@@ -10,6 +10,7 @@ namespace CodeBleach.Pilot;
 
 public record Finding(int File, int Line, string Rule, string Severity)
 {
+    internal string? Shape { get; init; }
     internal string? Category { get; init; }
 }
 
@@ -150,6 +151,8 @@ public static class Scanner
                 }
                 yield return new(number,line,"personal-or-secret","block")
                 {
+                    Shape=line==0 ? "path" : MatchShape.Describe(hit,text,sourceLine && text==raw,offset,
+                        extension==".cs" ? syntax : null),
                     Category=hit.Groups["assignment"].Value.ToLowerInvariant() switch
                     {
                         "" when hit.Value.StartsWith("Bearer",StringComparison.OrdinalIgnoreCase) => "bearer",

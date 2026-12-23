@@ -218,6 +218,7 @@ public static class SolutionExport
             step="source masking";
             var failures=new SortedDictionary<string,int>();
             var byType=new SortedDictionary<string,int>(StringComparer.Ordinal);
+            string? shape=null;
             void Block(string reason,string? path,int line)
             {
                 failures[reason]=failures.GetValueOrDefault(reason)+1;
@@ -228,7 +229,8 @@ public static class SolutionExport
                     string kind=extension is ".cs" or ".cshtml" or ".razor" or ".js" or ".ts" or ".ps1"
                         or ".config" or ".json" or ".sql" or ".html" or ".css" or ".scss" or ".csproj"
                         ? extension : "other";
-                    string group=kind+" "+reason;
+                    string group=kind+" "+reason+(shape==null ? "" : " ["+shape+"]");
+                    shape=null;
                     byType[group]=byType.GetValueOrDefault(group)+1;
                 }
                 if (diagnostics && path!=null)
@@ -244,7 +246,7 @@ public static class SolutionExport
             }
             Ledger book;
             Item[] masked;
-            try { (book,masked)=Mask.Prepare(graph.Root,head,rules,files,ct,Block); }
+            try { (book,masked)=Mask.Prepare(graph.Root,head,rules,files,ct,Block,value=>shape=value); }
             finally { Summary(); }
             var mask=new Mask(book.Map);
             if (packages.PublicIds.Any(id=>mask.Encode(id)!=id)) throw new InvalidDataException();
