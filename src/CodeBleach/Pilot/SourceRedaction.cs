@@ -56,21 +56,39 @@ internal static class SourceRedaction
             if (literal.Ancestors().Any(n=>n is BinaryExpressionSyntax or InterpolationSyntax)) continue;
             edits.Add(new(literal.Span,"\"\""));
         }
-        return source.WithChanges(edits).ToString();
+        foreach (var trivia in root.DescendantTrivia())
+        {
+            if (!trivia.IsKind(SyntaxKind.SingleLineCommentTrivia) &&
+                !trivia.IsKind(SyntaxKind.MultiLineCommentTrivia) &&
+                !trivia.IsKind(SyntaxKind.SingleLineDocumentationCommentTrivia) &&
+                !trivia.IsKind(SyntaxKind.MultiLineDocumentationCommentTrivia)) continue;
+            var comment=trivia.ToFullString();
+            var cleaned=Contacts(comment);
+            if (comment!=cleaned) edits.Add(new(trivia.FullSpan,cleaned));
+        }
+        return source.WithChanges(edits.OrderBy(e=>e.Span.Start)).ToString();
     }
+
+    static string Contacts(string text)=>
+        Contact.Replace(text,m=>m.Value.Contains('@') ? "REDACTED_EMAIL" : "0");
+
+    static readonly Regex PowerShellSetting=new("""
+        ^(?<key>[ \t]*\$(?:server|connectionString|password|token)[ \t]*=[ \t]*)(?<q>["'])(?:[^"'$\r\n`]*?)\k<q>(?=[ \t]*;?[ \t]*\r?$)
+        """,RegexOptions.Multiline|RegexOptions.CultureInvariant|RegexOptions.IgnoreCase,TimeSpan.FromSeconds(1));
 
     internal static string Apply(Item file,CancellationToken ct)
     {
         string text=file.Text;
         var ext=Path.GetExtension(file.Path).ToLowerInvariant();
-        if (ext is not (".cs" or ".js" or ".ts" or ".cshtml" or ".razor" or ".json" or ".txt" or ".md" or ".html" or ".hbs" or ".handlebars" or ".scss" or ".css"))
+        if (ext is not (".cs" or ".ps1" or ".js" or ".ts" or ".cshtml" or ".razor" or ".json" or ".txt" or ".md" or ".html" or ".hbs" or ".handlebars" or ".scss" or ".css"))
             return text;
         if (!Scanner.Sensitive.IsMatch(text) || text.Contains("PRIVATE KEY",StringComparison.OrdinalIgnoreCase)) return text;
+        if (ext==".ps1") return PowerShellSetting.Replace(text,"# CodeBleach removed a local setting");
         if (ext==".cs") return CSharp(text,ct);
         if (ext is ".js" or ".ts" or ".json" or ".cshtml" or ".razor")
             text=Quoted.Replace(text,m=>Assignment(text,m.Index) && (ext==".json" ||
                 Terminated(text,m.Index+m.Length))
                 ? m.Groups["quote"].Value+"REDACTED"+m.Groups["quote"].Value : m.Value);
-        return Contact.Replace(text,m=>m.Value.Contains('@') ? "REDACTED_EMAIL" : "0");
+        return Contacts(text);
     }
 }
