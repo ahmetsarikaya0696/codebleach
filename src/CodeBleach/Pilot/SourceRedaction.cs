@@ -46,16 +46,17 @@ internal static class SourceRedaction
     {
         string text=file.Text;
         var source=SourceText.From(text);
-        var root=symbols?.Bind(file)?.SyntaxTree.GetRoot(ct) ?? CSharpSyntaxTree.ParseText(source,cancellationToken:ct).GetRoot(ct);
+        var projectModel=symbols?.Bind(file);
+        var root=projectModel?.SyntaxTree.GetRoot(ct) ?? CSharpSyntaxTree.ParseText(source,cancellationToken:ct).GetRoot(ct);
         var edits=new List<TextChange>();
-        SemanticModel? model=null;
-        if (contextual) EndpointExpressions.AddConstantUrls(root,edits,ct);
+        SemanticModel? model=projectModel;
+        if (contextual) EndpointExpressions.AddConstantUrls(root,edits,ct,projectModel);
         foreach (var literal in root.DescendantNodes().OfType<LiteralExpressionSyntax>())
         {
             ct.ThrowIfCancellationRequested();
             if (!literal.IsKind(SyntaxKind.StringLiteralExpression) || literal.ContainsDiagnostics) continue;
             if (contextual && (literal.Parent is ArgumentSyntax {Parent.Parent:BaseObjectCreationExpressionSyntax} &&
-                    RuntimeFlow.JwtLiteral(model??=symbols?.Bind(file) ?? CSharpSemantics.Bind(root.SyntaxTree),literal) ||
+                    RuntimeFlow.JwtLiteral(model??=CSharpSemantics.Bind(root.SyntaxTree),literal) ||
                 literal.Parent is BinaryExpressionSyntax fallback && fallback.IsKind(SyntaxKind.CoalesceExpression) &&
                     fallback.Right==literal && Scanner.HasSensitiveTarget(fallback)))
             {
@@ -71,7 +72,7 @@ internal static class SourceRedaction
                 !(contextual && EndpointExpressions.IndependentComparison(literal))) continue;
             bool sensitive=symbols?.SensitiveConstant(root.SyntaxTree,literal.Span)==true || Scanner.HasSensitiveTarget(literal) || Assignment(text,literal.SpanStart) ||
                 Scanner.Sensitive.IsMatch(literal.Token.ValueText);
-            if (contextual && !EndpointExpressions.CanReplace(literal) &&
+            if (contextual && !EndpointExpressions.CanReplace(literal,projectModel) &&
                 EndpointExpressions.IsAddress(literal.Token.ValueText)) continue;
             if (sensitive)
                 edits.Add(new(literal.Span,"\"\""));
@@ -89,7 +90,7 @@ internal static class SourceRedaction
             if (value.ContainsDiagnostics || value.Ancestors().Any(n=>n is BinaryExpressionSyntax or InterpolationSyntax)) continue;
             bool sensitive=Scanner.HasSensitiveTarget(value) || Assignment(text,value.SpanStart) ||
                 Scanner.Sensitive.IsMatch(value.ToString());
-            if (contextual && !EndpointExpressions.CanReplace(value) && EndpointExpressions.HasEndpoint(value)) continue;
+            if (contextual && !EndpointExpressions.CanReplace(value,projectModel) && EndpointExpressions.HasEndpoint(value)) continue;
             if (sensitive || contextual && EndpointExpressions.HasEndpoint(value))
                 edits.Add(new(value.Span,sensitive ? "\"\"" : EndpointExpressions.Placeholder));
         }
@@ -105,7 +106,7 @@ internal static class SourceRedaction
             var cleaned=Contacts(contextual ? ReviewEndpoints.Comment(comment) : comment);
             if (comment!=cleaned) edits.Add(new(trivia.FullSpan,cleaned));
         }
-        if (slots!=null && contextual && symbols?.Bind(file) is {} bound)
+        if (slots!=null && contextual && projectModel is {} bound)
         {
             var isolated=ExpressionIsolation.Collect(bound,root,ct);
             if (isolated.Length>0)

@@ -18,6 +18,9 @@ internal static class CSharpSemantics
         {
             typeof(object).Assembly, System.Reflection.Assembly.Load("System.Runtime"),
             typeof(IServiceProvider).Assembly, typeof(IServiceCollection).Assembly,
+            typeof(System.Net.IPAddress).Assembly,typeof(System.Net.Http.HttpClient).Assembly,
+            typeof(ConfigurationManager).Assembly,typeof(ConfigurationBinder).Assembly,
+            typeof(Microsoft.Extensions.Options.IOptions<>).Assembly,typeof(Enumerable).Assembly,
             typeof(IConfiguration).Assembly,typeof(Uri).Assembly,typeof(JwtSecurityToken).Assembly,typeof(SecurityToken).Assembly,typeof(System.Security.Claims.Claim).Assembly,
             System.Reflection.Assembly.Load("System.Collections")
         };

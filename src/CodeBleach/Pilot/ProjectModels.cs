@@ -48,6 +48,7 @@ internal sealed class ProjectModels
         var projects=items.Where(i=>i.Decision=="text" && i.Path.EndsWith(".csproj",StringComparison.OrdinalIgnoreCase)).ToArray();
         HasProjects=projects.Length>0;
         if (projects.Length>256) return;
+        var imports=new Dictionary<string,SyntaxTree>(StringComparer.OrdinalIgnoreCase);
         var edges=new Dictionary<string,List<string>>(StringComparer.OrdinalIgnoreCase);
         foreach (var p in projects)
         {
@@ -59,6 +60,20 @@ internal sealed class ProjectModels
                 using var stream=new MemoryStream(p.Bytes);
                 var xml=SolutionGraph.Xml(stream);
                 if (xml.Root?.Name.LocalName!="Project") continue;
+                // Only literal, unconditional SDK defaults. Never inject arbitrary project text.
+                var sdk=(string?)xml.Root.Attribute("Sdk");
+                if (sdk is "Microsoft.NET.Sdk" or "Microsoft.NET.Sdk.Web" &&
+                    !xml.Descendants().Any(n=>n.Name.LocalName is "Using" or "Import") &&
+                    xml.Descendants().Where(n=>n.Name.LocalName=="ImplicitUsings").Take(2).ToArray() is [var setting] &&
+                    setting.Parent?.Name.LocalName=="PropertyGroup" && setting.Parent.Parent==xml.Root &&
+                    !setting.HasElements && !setting.HasAttributes && !setting.Parent.HasAttributes &&
+                    setting.Value.Trim().ToLowerInvariant() is "enable" or "true")
+                {
+                    const string core="global using System; global using System.Collections.Generic; global using System.IO; "+
+                        "global using System.Linq; global using System.Net.Http; global using System.Threading; global using System.Threading.Tasks;";
+                    const string web="global using Microsoft.Extensions.Configuration; global using Microsoft.Extensions.DependencyInjection;";
+                    imports[p.Path]=CSharpSyntaxTree.ParseText(core+(sdk=="Microsoft.NET.Sdk.Web" ? web : ""),cancellationToken:ct);
+                }
                 foreach (var e in xml.Descendants().Where(n=>n.Name.LocalName=="ProjectReference"))
                 {
                     if (e.AncestorsAndSelf().Any(n=>n.Attribute("Condition")!=null || n.Name.LocalName is "Choose" or "Target") ||
@@ -89,7 +104,9 @@ internal sealed class ProjectModels
                 pending.Remove(project);
                 var references=edges[project].Where(models.ContainsKey).Distinct(StringComparer.OrdinalIgnoreCase)
                     .Select(r=>models[r].ToMetadataReference());
-                models[project]=CSharpSemantics.CreateCompilation(groups.GetValueOrDefault(project) ?? [])
+                var sourcesForProject=groups.GetValueOrDefault(project) ?? [];
+                if (imports.TryGetValue(project,out var defaults)) sourcesForProject.Add(defaults);
+                models[project]=CSharpSemantics.CreateCompilation(sourcesForProject)
                     .WithAssemblyName("SourceProject"+models.Count).AddReferences(references);
             }
         }
