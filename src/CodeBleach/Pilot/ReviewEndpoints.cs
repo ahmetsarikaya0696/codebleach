@@ -24,7 +24,19 @@ internal static class ReviewEndpoints
         int start=value.StartsWith("///",StringComparison.Ordinal) ? 3 : 2;
         int end=value.EndsWith("*/",StringComparison.Ordinal) ? value.Length-2 : value.Length;
         if (end<=start) return value;
-        return value[..start]+Prose(Replace(value[start..end]))+value[end..];
+        var body=Prose(Replace(value[start..end]));
+        // A punctuated address in a comment may include a port, path, query
+        // or escaped suffix. Discard the whole comment payload, never just
+        // its host. Keep line terminators so the next statement stays code.
+        if (EndpointExpressions.IsAddress(body))
+        {
+            bool block=value.StartsWith("/*",StringComparison.Ordinal);
+            if (block && end==value.Length) return value;
+            var prefix=block && value.StartsWith("/**",StringComparison.Ordinal) ? "/**" : value[..start];
+            var breaks=string.Concat(value.Where(c=>c is '\r' or '\n' or '\u0085' or '\u2028' or '\u2029'));
+            return prefix+" REDACTED_ENDPOINT"+breaks+(block ? " */" : "");
+        }
+        return value[..start]+body+value[end..];
     }
 
     public static string Replace(string text)=>Url.Replace(text,m=>

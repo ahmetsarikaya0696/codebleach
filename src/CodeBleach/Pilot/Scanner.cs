@@ -66,12 +66,26 @@ public static class Scanner
         {
             if (!hit.Value.Contains('.') || !char.IsLetter(hit.Value[0])) continue;
             var token=model.SyntaxTree.GetRoot().FindToken(offset+hit.Index);
-            if (token.SpanStart!=offset+hit.Index || token.Parent is not IdentifierNameSyntax id ||
-                id.Parent is not MemberAccessExpressionSyntax member || member.Expression!=id ||
-                member.Span.Length!=hit.Length || member.ContainsDiagnostics ||
-                model.GetSymbolInfo(id).Symbol is not (IParameterSymbol or ILocalSymbol) ||
-                model.GetSymbolInfo(member).Symbol is not IPropertySymbol {IsStatic:false} property ||
-                !property.Locations.Any(l=>l.IsInSource)) continue;
+            if (token.SpanStart!=offset+hit.Index || token.Parent is not IdentifierNameSyntax id) continue;
+            var exact=id.Ancestors().FirstOrDefault(n=>n.SpanStart==id.SpanStart && n.Span.Length==hit.Length &&
+                n is QualifiedNameSyntax or MemberAccessExpressionSyntax);
+            if (exact==null || exact.ContainsDiagnostics || exact.ContainsDirectives) continue;
+            if (exact is QualifiedNameSyntax name)
+            {
+                if (name.Ancestors().OfType<UsingDirectiveSyntax>().FirstOrDefault() is not {Alias:null,Name:{ } imported} ||
+                    model.GetSymbolInfo(name).Symbol is not INamespaceSymbol ||
+                    model.GetSymbolInfo(imported).Symbol is not INamespaceSymbol) continue;
+            }
+            else
+            {
+                if (model.GetSymbolInfo(id).Symbol is not (IParameterSymbol or ILocalSymbol or
+                    IFieldSymbol { IsStatic:false } or IPropertySymbol { IsStatic:false })) continue;
+                ExpressionSyntax current=(ExpressionSyntax)exact;
+                while (current is MemberAccessExpressionSyntax access && access.IsKind(SyntaxKind.SimpleMemberAccessExpression) &&
+                    model.GetSymbolInfo(access).Symbol is IPropertySymbol {IsStatic:false,Type.TypeKind:not (TypeKind.Error or TypeKind.Dynamic)} property &&
+                    property.Locations.Any(l=>l.IsInSource)) current=access.Expression;
+                if (current!=id) continue;
+            }
             yield return (hit.Index,hit.Length);
         }
     }
@@ -237,7 +251,9 @@ public static class Scanner
             var text=Decode(raw);
             string? Context(Match match)
             {
-                if (extension!=".cs" || !sourceLine || raw!=text) return null;
+                if (!sourceLine || raw!=text) return null;
+                if (extension is ".razor" or ".cshtml") return razor.Value.ContextAt(offset+match.Index);
+                if (extension!=".cs") return null;
                 var token=syntax.Value.GetRoot().FindToken(offset+match.Index);
                 if (!token.Span.Contains(offset+match.Index)) return "trivia";
                 return string.Join("/",token.Parent?.AncestorsAndSelf().Take(4).Select(n=>n.Kind().ToString()) ?? []);
