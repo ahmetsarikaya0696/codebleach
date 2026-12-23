@@ -2,7 +2,7 @@ namespace CodeBleach.Pilot;
 
 public static class Transfer
 {
-    public static void Check(string directory, Ledger ledger, Rules rules, CancellationToken ct, Action<string,string?,int>? report=null)
+    public static void Check(string directory, Ledger ledger, Rules rules, CancellationToken ct, Action<string,string?,int>? report=null, Action<string>? shape=null)
     {
         var actual = StandIns.Read(directory,ledger,ct);
         var expected = ledger.Files.ToDictionary(f => f.Mask);
@@ -18,6 +18,7 @@ public static class Transfer
                 .FirstOrDefault(f=>f.Severity=="block");
             if (hit==null) continue;
             if (report==null) throw new InvalidDataException();
+            if (hit.Shape!=null) shape?.Invoke(hit.Shape);
             report(hit.Category ?? hit.Rule,stamp.Path,hit.Line);
             blocked=true;
         }

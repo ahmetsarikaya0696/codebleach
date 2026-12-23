@@ -138,4 +138,10 @@ Engel özetindeki köşeli parantezler eşleşmenin yapısını belirtir. Örne�
 
 İçeriği engellenen desteklenen kaynak dosyalarının tamamı çıktı kopyasında “CodeBleach omitted” açıklamasıyla değiştirilir. Bu durum hassas veri, adres veya sözlük eşleşmeleri için geçerlidir. Dosya adları normal şekilde maskelenir. Özgün dosyalar değişmez. Konsoldaki Stubbed sayısını kontrol edin. Yolları yalnızca yerelde --diagnostics ile inceleyin. Eksik kopyayı derlemeyin veya dağıtmayın.
 
-Proje dosyaları, yapılandırmalar, açık Stubs girdileri, dosya yolu denetimleri ve Gitleaks engelleri bu yolla geçilemez. Çıktıyı paylaşmadan önce inceleyin.
+Açık Stubs girdileri, dosya yolu denetimleri ve Gitleaks engelleri bu yolla geçilemez. Çıktıyı paylaşmadan önce inceleyin.
+
+### Pilot 17
+
+--redact-source desteklenen kaynak metinlerinde tanınan sabit URL’leri https://redacted.invalid/ ile değiştirir. Yol, sorgu ve fragment kaybolur. Bu değişiklik kopyanın davranışını etkiler. Adresin tamamı tanınamadığında engel kalabilir.
+
+--stub-blocked ile adres içeren .config dosyaları gerekirse boş configuration belgesiyle değiştirilir. .csproj dosyalarında adres içeren bazı özellikler, yorumlar ve metadata ayıklanır. Proje ve paket referansları korunur. Kalan engeller, açık Stubs girdileri ve nihai denetimler geçilemez. Dört parçalı sürümler belirli MSBuild sürüm alanlarında tanınır. Denetim özetindeki köşeli parantezler ilk eşleşmenin bağlamını ve türünü belirtir. Olası eksikler için Stubbed ve Trimmed sayılarını kontrol edin.

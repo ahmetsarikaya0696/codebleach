@@ -58,6 +58,10 @@ public static class Scanner
         """(<(?:FrameworkReference|PackageReference|PackageVersion|Reference)\b[^<>]*?\b(?:Include|Update)\s*=\s*["'])(?:Microsoft\.AspNetCore\.App|System\.(?:Net|IO))(?=["'.])""",
         RegexOptions.CultureInvariant,TimeSpan.FromSeconds(1));
 
+    static readonly Regex BuildVersion = new(
+        """(<(?<tag>Version|AssemblyVersion|FileVersion|VersionOverride)>\s*)\d+\.\d+\.\d+\.\d+(?=\s*</\k<tag>>)|(<(?:PackageReference|PackageVersion)\b[^<>]*?\sVersion(?:Override)?\s*=\s*["'])\d+\.\d+\.\d+\.\d+(?=["'])""",
+        RegexOptions.CultureInvariant,TimeSpan.FromSeconds(1));
+
     // Decode JSON escapes before checking both property names and string values.
     // Count source lines using UTF-8 offsets without exposing the decoded text.
     static List<(string Text,int Line)> EscapedJson(string text)
@@ -185,11 +189,26 @@ public static class Scanner
                         addressText=UsingNamespace.Replace(addressText,"$1Framework");
                         break;
                     case ".csproj": case ".props": case ".targets":
+                        addressText=Regex.Replace(addressText,
+                            """(\sxmlns\s*=\s*["'])http://schemas.microsoft.com/developer/msbuild/2003(?=["'])""","$1MsBuild");
                         addressText=FrameworkIdentity.Replace(addressText,"$1Framework");
+                        addressText=BuildVersion.Replace(addressText,"$1$2Version");
                         break;
                 }
             }
-            if (Address.IsMatch(Regex.Replace(addressText, @"https?:\/\/[a-z0-9-]+\.invalid(?=[\/\s""']|$)", "local").Replace("Microsoft.NET.Test.Sdk", "TestSdk").Replace("Microsoft.NET.Sdk", "DotNetSdk"))) yield return new(number,line,"endpoint","block");
+            var address=Address.Match(Regex.Replace(addressText, @"https?:\/\/[a-z0-9-]+\.invalid(?=[\/\s""']|$)", "local").Replace("Microsoft.NET.Test.Sdk", "TestSdk").Replace("Microsoft.NET.Sdk", "DotNetSdk"));
+            if (address.Success)
+            {
+                var context=line==0 ? "path" : !sourceLine || text!=raw ? "decoded" :
+                    text.Contains("<PackageReference",StringComparison.Ordinal) ? "package-line" :
+                    text.Contains("<ProjectReference",StringComparison.Ordinal) ? "project-line" :
+                    text.Contains("xmlns",StringComparison.Ordinal) ? "namespace-line" : "content";
+                var kind=address.Value.Contains("://") ? "url" :
+                    address.Value.StartsWith(':') ? "port" :
+                    address.Value.Contains('/') || address.Value.Contains('\\') ? "filesystem" :
+                    address.Value.All(c=>char.IsDigit(c) || c=='.') ? "ipv4-like" : "hostname";
+                yield return new(number,line,"endpoint","block") { Shape=context+"-"+kind };
+            }
             if (Review.IsMatch(text)) yield return new(number,line,"context","review");
         }
         foreach (var f in Inspect(file.Path,0)) yield return f;

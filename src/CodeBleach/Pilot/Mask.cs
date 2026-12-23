@@ -138,6 +138,20 @@ public sealed class Mask
                 blocked=true;
                 continue;
             }
+            if (stubBlocked!=null && !stubs.ContainsKey(item.Path) &&
+                Path.GetExtension(item.Path).ToLowerInvariant() is ".csproj" or ".config" &&
+                Scanner.Scan(changed,0,[]).Any(f=>f.Rule=="endpoint" && f.Line>0))
+            {
+                var cleaned=item.Path.EndsWith(".csproj",StringComparison.OrdinalIgnoreCase)
+                    ? ReviewProject.Trim(changed)
+                    : changed with { Text="<!-- CodeBleach omitted this file for review. --><configuration />" };
+                if (cleaned!=changed)
+                {
+                    stubBlocked("endpoint",item.Path);
+                    changed=cleaned;
+                    omitted=true;
+                }
+            }
             if (!omitted && placeholder!=null)
             {
                 var remaining=Scanner.Scan(changed,0,[..rules.Names,..rules.Targets.Keys])
