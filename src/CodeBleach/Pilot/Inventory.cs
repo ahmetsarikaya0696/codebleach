@@ -65,6 +65,14 @@ public static class Inventory
         return path;
     }
 
+    internal static InvalidDataException Failure(string reason,string relative)
+    {
+        var error=new InvalidDataException();
+        error.Data["InventoryReason"]=reason;
+        error.Data["InventoryPath"]=relative;
+        return error;
+    }
+
     public static List<Item> Read(string root, CancellationToken ct = default, bool rejectEmptyDirectories = false,
         Func<string,bool,bool>? include = null)
     {
@@ -81,9 +89,10 @@ public static class Inventory
                 ct.ThrowIfCancellationRequested();
                 string relative = Path.GetRelativePath(root, entry.FullName).Replace('\\','/');
                 if (include != null && !include(relative,entry is DirectoryInfo)) continue;
-                CheckName(entry.Name);
-                if (!names.Add(entry.Name.Normalize()) || entry.Attributes.HasFlag(FileAttributes.ReparsePoint))
-                    throw new InvalidDataException();
+                try { CheckName(entry.Name); }
+                catch (InvalidDataException) { throw Failure("INVALID_NAME",relative); }
+                if (!names.Add(entry.Name.Normalize())) throw Failure("NAME_COLLISION",relative);
+                if (entry.Attributes.HasFlag(FileAttributes.ReparsePoint)) throw Failure("LINK_OR_JUNCTION",relative);
                 string path = relative;
                 if (Omit.Contains(entry.Name) || Omit.Contains(entry.Extension) ||
                     entry.Name.StartsWith(".env", StringComparison.OrdinalIgnoreCase))
@@ -94,14 +103,22 @@ public static class Inventory
                 else
                 {
                     using var input = File.OpenRead(entry.FullName);
-                    if (input.Length > Limit || (total += input.Length) > 128L * 1024 * 1024)
-                        throw new InvalidDataException();
+                    if (input.Length > Limit) throw Failure("FILE_OVER_4_MIB",relative);
+                    if ((total += input.Length) > 128L * 1024 * 1024)
+                        throw Failure("TOTAL_OVER_128_MIB",relative);
                     var bytes = new byte[input.Length];
                     input.ReadExactly(bytes);
                     bool bom = bytes.AsSpan().StartsWith(Encoding.UTF8.Preamble);
-                    var value = Strict.GetString(bytes, bom ? 3 : 0, bytes.Length - (bom ? 3 : 0));
+                    string value;
+                    try { value = Strict.GetString(bytes, bom ? 3 : 0, bytes.Length - (bom ? 3 : 0)); }
+                    catch (DecoderFallbackException ex)
+                    {
+                        ex.Data["InventoryReason"]="INVALID_UTF8";
+                        ex.Data["InventoryPath"]=relative;
+                        throw;
+                    }
                     if (value.Any(c => char.IsControl(c) && c is not ('\t' or '\r' or '\n')))
-                        throw new InvalidDataException();
+                        throw Failure("CONTROL_CHARACTER",relative);
                     result.Add(new(path, "text", value, bom));
                 }
             }
