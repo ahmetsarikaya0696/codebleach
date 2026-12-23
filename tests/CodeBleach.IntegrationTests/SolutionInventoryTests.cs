@@ -21,4 +21,19 @@ public partial class PilotTests
         Assert.Equal(2,graph.Read(exclude:[@"vendor\demo.js"]).Count);
         Assert.Equal(2,SolutionExport.Run([slnx,"--exclude","vendor"]));
     }
+
+    [Fact]
+    public void InventoryReportsIndependentProblemsWithoutReturningAPartialTree()
+    {
+        var slnx=Path.Combine(Source,"Demo.slnx");
+        File.WriteAllText(slnx,"""<Solution><Project Path="Web.csproj"/></Solution>""");
+        File.WriteAllText(Path.Combine(Source,"Web.csproj"),"<Project/>");
+        File.WriteAllText(Path.Combine(Source,"bad.js"),"private\0text");
+        File.WriteAllBytes(Path.Combine(Source,"broken.ps1"),[0xff]);
+        File.WriteAllText(Path.Combine(Source,"font.ttf"),"font");
+        var errors=new List<string>();
+        var graph=new SolutionGraph(slnx,skipLocalNuget:true);
+        Assert.Throws<InvalidDataException>(()=>graph.Read(report:(code,path)=>errors.Add(code)));
+        Assert.Equal(new[]{"CONTROL_CHARACTER","INVALID_UTF8","UNSUPPORTED_TYPE"},errors);
+    }
 }

@@ -118,12 +118,13 @@ public static class SolutionExport
             if (names.Count==0) names.Add(Path.GetFileNameWithoutExtension(graph.Entry));
             var rules=input with { Names=names.Order(StringComparer.Ordinal).ToArray() };
             step="input inventory";
-            var files=graph.Read(ct,exclude).Where(i=>i.Decision!="excluded" || rules.Images?.Contains(i.Path)==true).ToList();
-            foreach (var item in files.Where(f=>f.Decision=="unsupported-or-large"))
+            void Report(string reason,string relative)
             {
-                bool large=new FileInfo(Inventory.Resolve(graph.Root,item.Path)).Length>4*1024*1024;
-                throw Inventory.Failure(large ? "FILE_OVER_4_MIB" : "UNSUPPORTED_TYPE",item.Path);
+                Console.Error.WriteLine($"Inventory: {reason}");
+                if (diagnostics) Console.Error.WriteLine($"Local path (do not share): {JsonSerializer.Serialize(relative)}");
             }
+            var files=graph.Read(ct,exclude,Report)
+                .Where(i=>i.Decision!="excluded" || rules.Images?.Contains(i.Path)==true).ToList();
             step="project settings";
             // Never propagate deployment settings or local launch profiles by default.
             // An explicit per-file stub can preserve a reviewed application contract.
